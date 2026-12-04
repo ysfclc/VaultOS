@@ -3,10 +3,12 @@ package com.vaultos.app.storage
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.vaultos.app.data.CaptureEvent
 import com.vaultos.app.data.SearchChunk
 import com.vaultos.app.data.VaultDatabase
 import com.vaultos.app.data.VaultItem
 import com.vaultos.app.util.FileClassifier
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
@@ -26,6 +28,18 @@ class VaultRepository(private val context: Context) {
         source: String = "Shared",
         suppliedName: String? = null,
         suppliedText: String? = null
+    ): VaultItem = captureWithEvent(
+        action = if (suppliedText != null) "SAVE_TEXT" else "IMPORT_FILE",
+        source = source,
+        inputName = suppliedName,
+        declaredMimeType = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+    ) { importUriInternal(uri, source, suppliedName, suppliedText) }
+
+    private suspend fun importUriInternal(
+        uri: Uri,
+        source: String,
+        suppliedName: String?,
+        suppliedText: String?
     ): VaultItem = withContext(Dispatchers.IO) {
         var name = suppliedName.orEmpty()
         val resolver = context.contentResolver
@@ -110,7 +124,10 @@ class VaultRepository(private val context: Context) {
         item
     }
 
-    suspend fun saveText(text: String, source: String = "Clipboard"): VaultItem = withContext(Dispatchers.IO) {
+    suspend fun saveText(text: String, source: String = "Clipboard"): VaultItem =
+        captureWithEvent("SAVE_TEXT", source, null, "text/plain") { saveTextInternal(text, source) }
+
+    private suspend fun saveTextInternal(text: String, source: String): VaultItem = withContext(Dispatchers.IO) {
         val bytes = text.toByteArray(Charsets.UTF_8)
         val hash = MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
         val duplicate = dao.findHash(hash)
