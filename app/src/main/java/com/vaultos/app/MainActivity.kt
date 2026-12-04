@@ -1525,7 +1525,7 @@ private fun loadAppCatalogue(activity: MainActivity, archivedItems: List<VaultIt
 
 @Composable private fun SettingsPage(activity: MainActivity, repository: VaultRepository, permissionGranted: Boolean, backupLauncher: androidx.activity.result.ActivityResultLauncher<Uri?>, onMessage: (String) -> Unit) {
     val prefs = activity.getSharedPreferences(VaultKeyboardService.PREFS, Context.MODE_PRIVATE)
-    var autoCapture by remember { mutableStateOf(prefs.getBoolean(VaultKeyboardService.KEY_AUTO_CAPTURE, true)) }
+    var autoCapture by remember { mutableStateOf(prefs.getBoolean(VaultKeyboardService.KEY_AUTO_CAPTURE, false)) }
     var autoArchiveNewFiles by remember { mutableStateOf(prefs.getBoolean(StorageScanWorker.KEY_AUTO_ARCHIVE_NEW_FILES, false)) }
     var keyboardLanguage by remember { mutableStateOf(prefs.getString(VaultKeyboardService.KEY_LANGUAGE, "en") ?: "en") }
     var busy by remember { mutableStateOf(false) }
@@ -1589,7 +1589,7 @@ private fun loadAppCatalogue(activity: MainActivity, archivedItems: List<VaultIt
                 }
                 Text("Type includes EN / PL / TR completions, typo corrections, opt-in local word learning, personal dictionary, and next-word suggestions. Double-space punctuation and sentence capitalization are built in. Clips searches clipboard history; Cmd finds VaultOS content. More contains keyboard controls and privacy settings.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text("Automatically save clipboard content"); Text("On when VaultOS is the active keyboard. Captures text and shared clipboard attachments; sensitive clips and password fields are skipped when detectable.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    Column(Modifier.weight(1f)) { Text("Automatically save clipboard content"); Text("Off by default. When you opt in and VaultOS is the active keyboard, clipboard changes may be saved. Sensitive clips and password fields are skipped when detectable; source apps may omit sensitivity markers.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     Switch(
                         modifier = Modifier.semantics { contentDescription = "Automatically save clipboard content" },
                         checked = autoCapture,
