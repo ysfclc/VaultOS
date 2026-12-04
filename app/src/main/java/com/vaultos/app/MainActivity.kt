@@ -63,10 +63,12 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.vaultos.app.viewer.source.ContentSourceResolution
+import com.vaultos.app.viewer.source.ExternalHandoffResult
 import com.vaultos.app.viewer.source.ExternalUriResult
 import com.vaultos.app.viewer.source.SourceDescriptorResult
 import com.vaultos.app.viewer.source.SourceReadResult
 import com.vaultos.app.viewer.source.VaultContentSourceResolver
+import com.vaultos.app.viewer.source.VaultExternalHandoff
 import com.vaultos.app.util.FileMimeTypeResolver
 import com.vaultos.app.data.VaultDatabase
 import com.vaultos.app.data.VaultItem
@@ -1960,39 +1962,21 @@ private fun captureClipboard(activity: Context, repository: VaultRepository, onM
 }
 
 private fun openItem(context: Context, item: VaultItem, onMessage: (String) -> Unit) {
-    val sourceResolver = VaultContentSourceResolver(context)
-    val source = sourceResolver.resolve(item)
-    val uri = when (val result = sourceResolver.externalUri(source)) {
-        is ExternalUriResult.Ready -> result.uri
-        is ExternalUriResult.Unavailable -> {
-            onMessage(result.reason)
-            return
-        }
+    when (val handoff = VaultExternalHandoff(context).open(item)) {
+        is ExternalHandoffResult.Unavailable -> onMessage(handoff.reason)
+        is ExternalHandoffResult.Ready -> runCatching {
+            context.startActivity(Intent.createChooser(handoff.intent, handoff.chooserTitle))
+        }.onFailure { onMessage("No compatible app found or source permission is no longer available") }
     }
-    val mimeType = FileMimeTypeResolver.resolve(item.name, item.mimeType, item.itemType == "TEXT")
-    val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mimeType).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    runCatching { context.startActivity(Intent.createChooser(intent, "Open with")) }
-        .onFailure { onMessage("No compatible app found or source permission is no longer available") }
 }
 
 private fun shareItem(context: Context, item: VaultItem, onMessage: (String) -> Unit) {
-    val sourceResolver = VaultContentSourceResolver(context)
-    val source = sourceResolver.resolve(item)
-    val uri = when (val result = sourceResolver.externalUri(source)) {
-        is ExternalUriResult.Ready -> result.uri
-        is ExternalUriResult.Unavailable -> {
-            onMessage(result.reason)
-            return
-        }
+    when (val handoff = VaultExternalHandoff(context).share(item)) {
+        is ExternalHandoffResult.Unavailable -> onMessage(handoff.reason)
+        is ExternalHandoffResult.Ready -> runCatching {
+            context.startActivity(Intent.createChooser(handoff.intent, handoff.chooserTitle))
+        }.onFailure { onMessage("Could not share this item or its source permission is no longer available") }
     }
-    val isText = item.itemType == "TEXT" || item.itemType == "NOTE"
-    val mimeType = if (isText) "text/plain" else FileMimeTypeResolver.resolve(item.name, item.mimeType)
-    val intent = Intent(Intent.ACTION_SEND)
-        .setType(mimeType)
-        .putExtra(Intent.EXTRA_STREAM, uri)
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    runCatching { context.startActivity(Intent.createChooser(intent, if (isText) "Share text" else "Share file")) }
-        .onFailure { onMessage("Could not share this item or its source permission is no longer available") }
 }
 
 private fun shareDeviceFile(activity: Context, file: File, onMessage: (String) -> Unit) {
