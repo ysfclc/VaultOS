@@ -64,6 +64,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.vaultos.app.viewer.source.ContentSourceResolution
 import com.vaultos.app.viewer.source.ExternalUriResult
+import com.vaultos.app.viewer.source.SourceDescriptorResult
 import com.vaultos.app.viewer.source.VaultContentSourceResolver
 import com.vaultos.app.util.FileMimeTypeResolver
 import com.vaultos.app.data.VaultDatabase
@@ -1374,7 +1375,7 @@ private fun decodeVaultThumbnail(context: Context, item: VaultItem, maxDimension
         is ContentSourceResolution.ContentProvider -> {
             val key = "${item.id}:${source.uri}:${item.sizeBytes}:${item.modifiedAt}:$maxDimension"
             thumbnailCache.get(key) ?: runCatching {
-                decodeContentThumbnail(context, source.uri, item.name, item.mimeType, maxDimension)
+                decodeContentThumbnail(context, resolver, source.uri, item.name, item.mimeType, maxDimension)
             }.getOrNull()?.also { thumbnailCache.put(key, it) }
         }
         else -> null
@@ -1397,12 +1398,21 @@ private fun decodeVaultThumbnail(file: File, maxDimension: Int): Bitmap? {
     return decoded
 }
 
-private fun decodeContentThumbnail(context: Context, uri: Uri, name: String, mimeType: String, maxDimension: Int): Bitmap? {
+private fun decodeContentThumbnail(
+    context: Context,
+    sourceResolver: VaultContentSourceResolver,
+    uri: Uri,
+    name: String,
+    mimeType: String,
+    maxDimension: Int
+): Bitmap? {
     val mime = FileMimeTypeResolver.resolve(name, mimeType)
     return when {
         mime == "application/pdf" -> {
-            val descriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: return null
-            descriptor.use { decodePdfFirstPage(it, maxDimension) }
+            when (val opened = sourceResolver.openFileDescriptor(ContentSourceResolution.ContentProvider(uri))) {
+                is SourceDescriptorResult.Opened -> opened.descriptor.use { decodePdfFirstPage(it, maxDimension) }
+                else -> null
+            }
         }
         mime.startsWith("video/") -> {
             val retriever = MediaMetadataRetriever()
