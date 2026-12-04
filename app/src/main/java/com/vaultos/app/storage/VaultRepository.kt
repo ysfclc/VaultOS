@@ -41,7 +41,9 @@ class VaultRepository(private val context: Context) {
         if (name.isBlank()) name = "Imported_${System.currentTimeMillis()}"
         name = FileClassifier.safeFileName(name)
         val mime = resolver.getType(uri) ?: if (suppliedText != null) "text/plain" else "application/octet-stream"
-        val category = FileClassifier.classify(name, mime, suppliedText != null)
+        val classification = FileClassifier.classifyDetailed(name, mime, suppliedText != null)
+        val category = classification.category
+        val itemType = if (suppliedText != null) "TEXT" else "FILE"
         val targetDir = File(root, folderFor(category)).apply { mkdirs() }
         val temp = File(targetDir, ".${UUID.randomUUID()}.part")
         val digest = MessageDigest.getInstance("SHA-256")
@@ -69,7 +71,10 @@ class VaultRepository(private val context: Context) {
                 id = UUID.randomUUID().toString(), name = name, mimeType = mime, category = category,
                 source = source, originalUri = uri.toString(), archivedPath = duplicate.archivedPath,
                 sizeBytes = copied, sha256 = hash, createdAt = System.currentTimeMillis(),
-                modifiedAt = System.currentTimeMillis(), isArchived = true, textContent = preview ?: duplicate.textContent
+                modifiedAt = System.currentTimeMillis(), isArchived = true, textContent = preview ?: duplicate.textContent,
+                itemType = itemType, fileFamily = if (itemType == "FILE") classification.family else null,
+                classificationState = classification.state, classificationEvidence = classification.evidence,
+                classifierVersion = classification.version, preservationState = "PRIVATE_COPY"
             )
             dao.upsert(referenced)
             if (category == "Text" || category == "Code") duplicate.archivedPath?.let { indexTextFile(referenced.id, File(it)) }
@@ -95,7 +100,10 @@ class VaultRepository(private val context: Context) {
             modifiedAt = System.currentTimeMillis(),
             isArchived = true,
             isPinned = duplicate?.isPinned ?: false,
-            textContent = preview
+            textContent = preview,
+            itemType = itemType, fileFamily = if (itemType == "FILE") classification.family else null,
+            classificationState = classification.state, classificationEvidence = classification.evidence,
+            classifierVersion = classification.version, preservationState = "PRIVATE_COPY"
         )
         dao.upsert(item)
         if (category == "Text" || category == "Code") indexTextFile(id, finalFile)
@@ -123,7 +131,10 @@ class VaultRepository(private val context: Context) {
             id, title, "text/plain", "Text", source, null, file.absolutePath,
             bytes.size.toLong(), hash, duplicate?.createdAt ?: System.currentTimeMillis(),
             System.currentTimeMillis(), true, duplicate?.isPinned ?: false,
-            text.take(PREVIEW_LIMIT)
+            text.take(PREVIEW_LIMIT),
+            itemType = "TEXT", fileFamily = null, classificationState = "CLASSIFIED",
+            classificationEvidence = "explicit:user-text", classifierVersion = FileClassifier.VERSION,
+            preservationState = "PRIVATE_COPY"
         )
         dao.upsert(item)
         dao.deleteChunks(id)
@@ -143,7 +154,8 @@ class VaultRepository(private val context: Context) {
             previous.archivedPath?.let { File(it).isFile } == true
         val duplicateArchive = duplicate?.takeIf { it.isArchived && it.archivedPath?.let { path -> File(path).isFile } == true }
         val mime = mimeFor(file.name)
-        val category = FileClassifier.classify(file.name, mime)
+        val classification = FileClassifier.classifyDetailed(file.name, mime)
+        val category = classification.category
         val preview = if (category == "Text" || category == "Code") readPreview(file) else null
         val item = VaultItem(
             id = previous?.id ?: UUID.randomUUID().toString(),
@@ -162,7 +174,11 @@ class VaultRepository(private val context: Context) {
             modifiedAt = file.lastModified(),
             isArchived = previousArchiveMatches || duplicateArchive != null,
             isPinned = previous?.isPinned ?: false,
-            textContent = preview
+            textContent = preview,
+            itemType = "FILE", fileFamily = classification.family,
+            classificationState = classification.state, classificationEvidence = classification.evidence,
+            classifierVersion = classification.version,
+            preservationState = if (previousArchiveMatches || duplicateArchive != null) "PRIVATE_COPY" else "DEVICE_REFERENCE"
         )
         dao.upsert(item)
         if (category == "Text" || category == "Code") { dao.deleteChunks(item.id); indexTextFile(item.id, file) }
@@ -175,7 +191,10 @@ class VaultRepository(private val context: Context) {
         val original = Uri.fromFile(file).toString()
         val previous = dao.findByOriginalUri(original)
         if (!force && previous?.isArchived == true && previous.sizeBytes == file.length() && previous.modifiedAt == file.lastModified()) return@withContext previous
-        val targetDir = File(root, folderFor(FileClassifier.classify(file.name, mimeFor(file.name)))).apply { mkdirs() }
+        val mime = mimeFor(file.name)
+        val classification = FileClassifier.classifyDetailed(file.name, mime)
+        val category = classification.category
+        val targetDir = File(root, folderFor(category)).apply { mkdirs() }
         val temp = File(targetDir, ".${UUID.randomUUID()}.part")
         val sourceLength = file.length()
         val sourceModified = file.lastModified()
@@ -208,11 +227,14 @@ class VaultRepository(private val context: Context) {
             temp.delete()
             val referenced = VaultItem(
                 id = previous?.id ?: UUID.randomUUID().toString(), name = file.name,
-                mimeType = mimeFor(file.name), category = FileClassifier.classify(file.name, mimeFor(file.name)),
+                mimeType = mime, category = category,
                 source = source, originalUri = original, archivedPath = duplicate.archivedPath,
                 sizeBytes = file.length(), sha256 = hash, createdAt = previous?.createdAt ?: file.lastModified(),
                 modifiedAt = file.lastModified(), isArchived = true, isPinned = previous?.isPinned ?: false,
-                textContent = duplicate.textContent
+                textContent = duplicate.textContent,
+                itemType = "FILE", fileFamily = classification.family,
+                classificationState = classification.state, classificationEvidence = classification.evidence,
+                classifierVersion = classification.version, preservationState = "PRIVATE_COPY"
             )
             dao.upsert(referenced)
             if (referenced.category == "Text" || referenced.category == "Code") duplicate.archivedPath?.let { indexTextFile(referenced.id, File(it)) }
@@ -222,13 +244,14 @@ class VaultRepository(private val context: Context) {
         val name = FileClassifier.safeFileName(file.name)
         val finalFile = uniqueFile(targetDir, "${id.take(8)}_$name")
         moveTemp(temp, finalFile)
-        val mime = mimeFor(file.name)
-        val category = FileClassifier.classify(file.name, mime)
         val preview = if (category == "Text" || category == "Code") readPreview(finalFile) else null
         val item = VaultItem(
             id, file.name, mime, category, source, original, finalFile.absolutePath,
             copied, hash, previous?.createdAt ?: file.lastModified(), file.lastModified(),
-            true, previous?.isPinned ?: duplicate?.isPinned ?: false, preview
+            true, previous?.isPinned ?: duplicate?.isPinned ?: false, preview,
+            itemType = "FILE", fileFamily = classification.family,
+            classificationState = classification.state, classificationEvidence = classification.evidence,
+            classifierVersion = classification.version, preservationState = "PRIVATE_COPY"
         )
         dao.upsert(item)
         if (category == "Text" || category == "Code") { dao.deleteChunks(id); indexTextFile(id, finalFile) }
@@ -268,12 +291,16 @@ class VaultRepository(private val context: Context) {
                     seenItemIds += item.id
                     if (!metadataUnchanged || item.sha256 != hash || item.name != file.name) {
                         val mime = mimeFor(file.name)
-                        val category = FileClassifier.classify(file.name, mime)
+                        val classification = FileClassifier.classifyDetailed(file.name, mime)
+                        val category = classification.category
                         val preview = if (category == "Text" || category == "Code") readPreview(file) else null
                         val updated = item.copy(
                             name = file.name, mimeType = mime, category = category,
                             sizeBytes = file.length(), sha256 = hash, modifiedAt = file.lastModified(),
-                            isArchived = true, textContent = preview
+                            isArchived = true, textContent = preview,
+                            itemType = "FILE", fileFamily = classification.family,
+                            classificationState = classification.state, classificationEvidence = classification.evidence,
+                            classifierVersion = classification.version, preservationState = "PRIVATE_COPY"
                         )
                         dao.upsert(updated)
                         if (category == "Text" || category == "Code") indexTextFile(updated.id, file)
@@ -289,12 +316,16 @@ class VaultRepository(private val context: Context) {
                         claimedMissingIds += old.id
                         seenItemIds += old.id
                         val mime = mimeFor(file.name)
-                        val category = FileClassifier.classify(file.name, mime)
+                        val classification = FileClassifier.classifyDetailed(file.name, mime)
+                        val category = classification.category
                         val preview = if (category == "Text" || category == "Code") readPreview(file) else null
                         val moved = old.copy(
                             name = file.name, mimeType = mime, category = category,
                             archivedPath = path, sizeBytes = file.length(), sha256 = hash,
-                            modifiedAt = file.lastModified(), isArchived = true, textContent = preview
+                            modifiedAt = file.lastModified(), isArchived = true, textContent = preview,
+                            itemType = "FILE", fileFamily = classification.family,
+                            classificationState = classification.state, classificationEvidence = classification.evidence,
+                            classifierVersion = classification.version, preservationState = "PRIVATE_COPY"
                         )
                         dao.upsert(moved)
                         if (category == "Text" || category == "Code") indexTextFile(moved.id, file)
@@ -302,13 +333,17 @@ class VaultRepository(private val context: Context) {
                     }
                 } else {
                     val mime = mimeFor(file.name)
-                    val category = FileClassifier.classify(file.name, mime)
+                    val classification = FileClassifier.classifyDetailed(file.name, mime)
+                    val category = classification.category
                     val item = VaultItem(
                         id = UUID.randomUUID().toString(), name = file.name, mimeType = mime, category = category,
                         source = "Created in VaultOS archive", originalUri = Uri.fromFile(file).toString(),
                         archivedPath = path, sizeBytes = file.length(), sha256 = hash,
                         createdAt = file.lastModified(), modifiedAt = file.lastModified(), isArchived = true,
-                        textContent = if (category == "Text" || category == "Code") readPreview(file) else null
+                        textContent = if (category == "Text" || category == "Code") readPreview(file) else null,
+                        itemType = "FILE", fileFamily = classification.family,
+                        classificationState = classification.state, classificationEvidence = classification.evidence,
+                        classifierVersion = classification.version, preservationState = "PRIVATE_COPY"
                     )
                     dao.upsert(item)
                     seenItemIds += item.id
@@ -321,12 +356,16 @@ class VaultRepository(private val context: Context) {
             val replacement = missing.sha256?.let(filesByHash::get)
             if (replacement != null) {
                 val mime = mimeFor(replacement.name)
-                val category = FileClassifier.classify(replacement.name, mime)
+                val classification = FileClassifier.classifyDetailed(replacement.name, mime)
+                val category = classification.category
                 val preview = if (category == "Text" || category == "Code") readPreview(replacement) else null
                 dao.upsert(missing.copy(
                     name = replacement.name, mimeType = mime, category = category,
                     archivedPath = replacement.absolutePath, sizeBytes = replacement.length(),
-                    modifiedAt = replacement.lastModified(), isArchived = true, textContent = preview
+                    modifiedAt = replacement.lastModified(), isArchived = true, textContent = preview,
+                    itemType = "FILE", fileFamily = classification.family,
+                    classificationState = classification.state, classificationEvidence = classification.evidence,
+                    classifierVersion = classification.version, preservationState = "PRIVATE_COPY"
                 ))
             } else {
                 dao.delete(missing.id)
