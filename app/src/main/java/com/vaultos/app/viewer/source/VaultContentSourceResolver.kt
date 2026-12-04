@@ -69,11 +69,18 @@ class VaultExternalHandoff(context: Context) {
             is ExternalUriResult.Ready -> result.uri
             is ExternalUriResult.Unavailable -> return ExternalHandoffResult.Unavailable(result.reason)
         }
-        val mime = FileMimeTypeResolver.resolve(item.name, item.mimeType, item.itemType == "TEXT")
+        val mime = resolvedMime(item)
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, mime)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         return ExternalHandoffResult.Ready(intent, "Open with")
+    }
+
+    private fun resolvedMime(item: VaultItem): String {
+        val mime = FileMimeTypeResolver.resolve(item.name, item.mimeType, item.itemType == "TEXT")
+        return if (mime == "application/octet-stream" &&
+            (item.fileFamily == "CODE" || item.fileFamily == "TEXT_FILE")
+        ) "text/plain" else mime
     }
 
     fun share(item: VaultItem): ExternalHandoffResult {
@@ -81,8 +88,9 @@ class VaultExternalHandoff(context: Context) {
             is ExternalUriResult.Ready -> result.uri
             is ExternalUriResult.Unavailable -> return ExternalHandoffResult.Unavailable(result.reason)
         }
-        val isText = item.itemType == "TEXT" || item.itemType == "NOTE"
-        val mime = if (isText) "text/plain" else FileMimeTypeResolver.resolve(item.name, item.mimeType)
+        val isText = item.itemType == "TEXT" || item.itemType == "NOTE" ||
+            item.fileFamily == "CODE" || item.fileFamily == "TEXT_FILE"
+        val mime = if (isText) "text/plain" else resolvedMime(item)
         val intent = Intent(Intent.ACTION_SEND)
             .setType(mime)
             .putExtra(Intent.EXTRA_STREAM, uri)
