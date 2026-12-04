@@ -342,12 +342,14 @@ object VaultBackupManager {
                     val restoredSource = row.optString("source", "Restored from VaultOS backup")
                     val restoredItemType = row.optString("itemType").takeIf { it in setOf("FILE", "TEXT", "LINK", "NOTE") }
                         ?: if (restoredCategory == "Text" && (restoredSource == "Clipboard" || restoredSource.startsWith("Selected text"))) "TEXT" else "FILE"
-                    val restoredFileFamily = row.optString("fileFamily").takeIf { it.isNotBlank() && it != "null" }
-                        ?: when (restoredCategory) {
-                            "Images" -> "IMAGE"; "Videos" -> "VIDEO"; "Audio" -> "AUDIO"
-                            "Documents" -> "DOCUMENT"; "Archives" -> "ARCHIVE"; "Code" -> "CODE"
-                            "Text" -> "TEXT_FILE"; "Apps & APKs" -> "ANDROID_PACKAGE"; else -> null
-                        }
+                    val restoredFileFamily = if (restoredItemType != "FILE") null else
+                        row.optString("fileFamily").takeIf { it.isNotBlank() && it != "null" }
+                            ?: when (restoredCategory) {
+                                "Images" -> "IMAGE"; "Videos" -> "VIDEO"; "Audio" -> "AUDIO"
+                                "Documents" -> "DOCUMENT"; "Archives" -> "ARCHIVE"; "Code" -> "CODE"
+                                "Text" -> "TEXT_FILE"; "Apps & APKs" -> "ANDROID_PACKAGE"
+                                "Unclassified" -> "UNCLASSIFIED"; else -> null
+                            }
                     val restoredClassificationState = row.optString("classificationState").takeIf { it.isNotBlank() }
                         ?: if (restoredCategory == "Other" || restoredCategory == "Unclassified") "NEEDS_REVIEW" else "CLASSIFIED"
                     val restoredEvidence = row.optString("classificationEvidence").takeIf { it.isNotBlank() && it != "null" }
