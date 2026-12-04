@@ -116,55 +116,59 @@ class VaultContentSourceResolver(
         return ContentSourceResolution.DeviceFile(file)
     }
 
-    fun openInputStream(source: ContentSourceResolution): SourceReadResult = try {
-        val stream = when (source) {
-            is ContentSourceResolution.PrivateCopy -> FileInputStream(source.file)
-            is ContentSourceResolution.DeviceFile -> FileInputStream(source.file)
-            is ContentSourceResolution.ContentProvider ->
-                context.contentResolver.openInputStream(source.uri)
-                    ?: return SourceReadResult.Missing("The content provider returned no stream")
-            is ContentSourceResolution.MetadataOnly ->
-                return SourceReadResult.Unsupported(source.reason)
-            is ContentSourceResolution.Missing ->
-                return SourceReadResult.Missing(source.reason)
-            is ContentSourceResolution.Unsafe ->
-                return SourceReadResult.Unsupported(source.reason)
-            is ContentSourceResolution.Unsupported ->
-                return SourceReadResult.Unsupported("Unsupported URI scheme: ${source.scheme ?: "none"}")
+    fun openInputStream(source: ContentSourceResolution): SourceReadResult {
+        return try {
+            val stream = when (source) {
+                is ContentSourceResolution.PrivateCopy -> FileInputStream(source.file)
+                is ContentSourceResolution.DeviceFile -> FileInputStream(source.file)
+                is ContentSourceResolution.ContentProvider ->
+                    context.contentResolver.openInputStream(source.uri)
+                        ?: return SourceReadResult.Missing("The content provider returned no stream")
+                is ContentSourceResolution.MetadataOnly ->
+                    return SourceReadResult.Unsupported(source.reason)
+                is ContentSourceResolution.Missing ->
+                    return SourceReadResult.Missing(source.reason)
+                is ContentSourceResolution.Unsafe ->
+                    return SourceReadResult.Unsupported(source.reason)
+                is ContentSourceResolution.Unsupported ->
+                    return SourceReadResult.Unsupported("Unsupported URI scheme: ${source.scheme ?: "none"}")
+            }
+            SourceReadResult.Opened(stream)
+        } catch (failure: SecurityException) {
+            SourceReadResult.PermissionRevoked(failure.message)
+        } catch (failure: FileNotFoundException) {
+            SourceReadResult.Missing(failure.message)
+        } catch (failure: IOException) {
+            SourceReadResult.Failed(failure.message)
+        } catch (failure: RuntimeException) {
+            SourceReadResult.Failed(failure.message)
         }
-        SourceReadResult.Opened(stream)
-    } catch (failure: SecurityException) {
-        SourceReadResult.PermissionRevoked(failure.message)
-    } catch (failure: FileNotFoundException) {
-        SourceReadResult.Missing(failure.message)
-    } catch (failure: IOException) {
-        SourceReadResult.Failed(failure.message)
-    } catch (failure: RuntimeException) {
-        SourceReadResult.Failed(failure.message)
     }
 
     /** Creates a read-grantable URI for an explicit Android app handoff. */
-    fun externalUri(source: ContentSourceResolution): ExternalUriResult = try {
-        val uri = when (source) {
-            is ContentSourceResolution.ContentProvider -> source.uri
-            is ContentSourceResolution.PrivateCopy ->
-                FileProvider.getUriForFile(context, "${context.packageName}.files", source.file)
-            is ContentSourceResolution.DeviceFile ->
-                FileProvider.getUriForFile(context, "${context.packageName}.files", source.file)
-            is ContentSourceResolution.MetadataOnly ->
-                return ExternalUriResult.Unavailable(source.reason)
-            is ContentSourceResolution.Missing ->
-                return ExternalUriResult.Unavailable(source.reason)
-            is ContentSourceResolution.Unsafe ->
-                return ExternalUriResult.Unavailable(source.reason)
-            is ContentSourceResolution.Unsupported ->
-                return ExternalUriResult.Unavailable("Unsupported URI scheme: ${source.scheme ?: "none"}")
+    fun externalUri(source: ContentSourceResolution): ExternalUriResult {
+        return try {
+            val uri = when (source) {
+                is ContentSourceResolution.ContentProvider -> source.uri
+                is ContentSourceResolution.PrivateCopy ->
+                    FileProvider.getUriForFile(context, "${context.packageName}.files", source.file)
+                is ContentSourceResolution.DeviceFile ->
+                    FileProvider.getUriForFile(context, "${context.packageName}.files", source.file)
+                is ContentSourceResolution.MetadataOnly ->
+                    return ExternalUriResult.Unavailable(source.reason)
+                is ContentSourceResolution.Missing ->
+                    return ExternalUriResult.Unavailable(source.reason)
+                is ContentSourceResolution.Unsafe ->
+                    return ExternalUriResult.Unavailable(source.reason)
+                is ContentSourceResolution.Unsupported ->
+                    return ExternalUriResult.Unavailable("Unsupported URI scheme: ${source.scheme ?: "none"}")
+            }
+            ExternalUriResult.Ready(uri)
+        } catch (failure: IllegalArgumentException) {
+            ExternalUriResult.Unavailable(failure.message ?: "Android could not create a safe file URI")
+        } catch (failure: SecurityException) {
+            ExternalUriResult.Unavailable(failure.message ?: "Access to this source is not allowed")
         }
-        ExternalUriResult.Ready(uri)
-    } catch (failure: IllegalArgumentException) {
-        ExternalUriResult.Unavailable(failure.message ?: "Android could not create a safe file URI")
-    } catch (failure: SecurityException) {
-        ExternalUriResult.Unavailable(failure.message ?: "Access to this source is not allowed")
     }
 
     /**
