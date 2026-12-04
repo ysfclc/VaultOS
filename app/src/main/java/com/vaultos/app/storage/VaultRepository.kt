@@ -133,7 +133,7 @@ class VaultRepository(private val context: Context) {
         val hash = MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
         val duplicate = dao.findHash(hash)
         val duplicateFile = duplicate?.archivedPath?.let(::File)
-        if (duplicate?.itemType == "TEXT" && duplicate.isArchived && duplicateFile?.isFile == true &&
+        if (duplicate?.let { it.itemType == "TEXT" && it.isArchived } == true && duplicateFile?.isFile == true &&
             duplicateFile.length() == bytes.size.toLong() && runCatching { sha256(duplicateFile) == hash }.getOrDefault(false)
         ) return@withContext duplicate
         val id = UUID.randomUUID().toString()
