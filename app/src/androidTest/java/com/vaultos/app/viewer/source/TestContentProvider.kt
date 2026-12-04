@@ -7,7 +7,6 @@ import android.database.MatrixCursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
-import java.io.File
 import java.io.FileNotFoundException
 
 class TestContentProvider : ContentProvider() {
@@ -27,7 +26,7 @@ class TestContentProvider : ContentProvider() {
             addRow(columns.map { column ->
                 when (column) {
                     OpenableColumns.DISPLAY_NAME -> "provider.txt"
-                    OpenableColumns.SIZE -> 22L
+                    OpenableColumns.SIZE -> 23L
                     else -> null
                 }
             })
@@ -36,9 +35,14 @@ class TestContentProvider : ContentProvider() {
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         if (uri.lastPathSegment == "revoked") throw SecurityException("Test provider access revoked")
-        val file = File(requireNotNull(context).cacheDir, "phase0-provider-source.txt")
-        if (!file.isFile) throw FileNotFoundException("Test provider fixture is missing")
-        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        if (uri.lastPathSegment != "readable") throw FileNotFoundException("Unknown test content")
+        val pipe = ParcelFileDescriptor.createPipe()
+        Thread {
+            ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]).use { output ->
+                output.write("VaultOS provider fixture".toByteArray(Charsets.UTF_8))
+            }
+        }.start()
+        return pipe[0]
     }
 
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
