@@ -47,10 +47,11 @@ class VaultDatabaseMigrationInstrumentedTest {
                 assertEquals("NEEDS_REVIEW", cursor.getString(3))
                 assertEquals("DEVICE_REFERENCE", cursor.getString(4))
             }
-            db.query("SELECT itemType, classificationState FROM items WHERE id = 'text'").use { cursor ->
+            db.query("SELECT itemType, fileFamily, classificationState FROM items WHERE id = 'text'").use { cursor ->
                 check(cursor.moveToFirst())
                 assertEquals("TEXT", cursor.getString(0))
-                assertEquals("CLASSIFIED", cursor.getString(1))
+                assertNull(cursor.getString(1))
+                assertEquals("CLASSIFIED", cursor.getString(2))
             }
             db.query("SELECT COUNT(*) FROM capture_events").use { cursor ->
                 check(cursor.moveToFirst())
