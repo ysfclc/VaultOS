@@ -648,7 +648,7 @@ private fun MorePage(onApps: () -> Unit, onSettings: () -> Unit) {
     }
 }
 
-@Composable @Composable
+@Composable
 private fun LibraryPage(
     items: List<VaultItem>,
     onItem: (VaultItem) -> Unit,
