@@ -192,6 +192,7 @@ interface VaultDao {
            OR items.textContent LIKE '%' || :query || '%'
            OR items.category LIKE '%' || :query || '%'
            OR items.canonicalUrl LIKE '%' || :query || '%'
+           OR items.rawUrl LIKE '%' || :query || '%'
            OR item_metadata.title LIKE '%' || :query || '%'
            OR item_metadata.author LIKE '%' || :query || '%'
            OR item_metadata.subject LIKE '%' || :query || '%'
