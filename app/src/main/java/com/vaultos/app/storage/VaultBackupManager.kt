@@ -364,7 +364,7 @@ object VaultBackupManager {
                         // copies. The original path may be unavailable on a replacement phone.
                         val item = VaultItem(
                             id = row.optString("id"), name = row.optString("name"), mimeType = row.optString("mimeType", "application/octet-stream"),
-                            category = restoredCategory, source = "Restored index reference",
+                            category = restoredCategory, source = restoredSource,
                             originalUri = originalUri, archivedPath = null, sizeBytes = row.optLong("sizeBytes"), sha256 = hash,
                             createdAt = row.optLong("createdAt", System.currentTimeMillis()), modifiedAt = row.optLong("modifiedAt"),
                             isArchived = false, isPinned = row.optBoolean("isPinned"), textContent = preview,
@@ -395,7 +395,7 @@ object VaultBackupManager {
                     }
                     val item = VaultItem(
                         id = row.optString("id"), name = row.optString("name"), mimeType = row.optString("mimeType", "application/octet-stream"),
-                        category = restoredCategory, source = "Restored from VaultOS backup",
+                        category = restoredCategory, source = restoredSource,
                         originalUri = originalUri, archivedPath = file.absolutePath, sizeBytes = file.length(), sha256 = hash,
                         createdAt = row.optLong("createdAt", System.currentTimeMillis()), modifiedAt = file.lastModified(),
                         isArchived = true, isPinned = row.optBoolean("isPinned"), textContent = preview,
