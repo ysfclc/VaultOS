@@ -8,6 +8,7 @@ import com.vaultos.app.data.SearchChunk
 import com.vaultos.app.data.VaultDatabase
 import com.vaultos.app.data.VaultItem
 import com.vaultos.app.util.FileClassifier
+import com.vaultos.app.util.LinkCanonicalizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -132,7 +133,7 @@ class VaultRepository(private val context: Context) {
         val hash = MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
         val duplicate = dao.findHash(hash)
         val duplicateFile = duplicate?.archivedPath?.let(::File)
-        if (duplicate?.isArchived == true && duplicateFile?.isFile == true &&
+        if (duplicate?.itemType == "TEXT" && duplicate.isArchived && duplicateFile?.isFile == true &&
             duplicateFile.length() == bytes.size.toLong() && runCatching { sha256(duplicateFile) == hash }.getOrDefault(false)
         ) return@withContext duplicate
         val id = UUID.randomUUID().toString()
@@ -158,6 +159,69 @@ class VaultRepository(private val context: Context) {
         indexTextFile(id, file)
         item
     }
+
+    suspend fun saveLink(url: String, title: String? = null, source: String = "Manual"): VaultItem =
+        captureWithEvent("SAVE_LINK", source, title, "text/uri-list") {
+            withContext(Dispatchers.IO) {
+                val canonical = LinkCanonicalizer.canonicalize(url)
+                val displayTitle = title?.trim()?.take(180)?.ifBlank { null }
+                    ?: canonical.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#')
+                val bytes = canonical.toByteArray(Charsets.UTF_8)
+                val hash = MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
+                val now = System.currentTimeMillis()
+                val item = VaultItem(
+                    id = UUID.randomUUID().toString(), name = displayTitle, mimeType = "text/uri-list",
+                    category = "Links", source = source, originalUri = null, archivedPath = null,
+                    sizeBytes = bytes.size.toLong(), sha256 = hash, createdAt = now, modifiedAt = now,
+                    isArchived = false, textContent = canonical,
+                    itemType = "LINK", fileFamily = null, classificationState = "USER_CONFIRMED",
+                    classificationEvidence = "explicit:user-save-link", classifierVersion = FileClassifier.VERSION,
+                    preservationState = "METADATA_ONLY", canonicalUrl = canonical
+                )
+                dao.upsert(item)
+                item
+            }
+        }
+
+    suspend fun createNote(title: String, body: String, source: String = "Manual"): VaultItem =
+        captureWithEvent("CREATE_NOTE", source, title, "text/markdown") {
+            withContext(Dispatchers.IO) {
+                val cleanTitle = title.trim().take(180)
+                require(cleanTitle.isNotBlank()) { "A note needs a title" }
+                val id = UUID.randomUUID().toString()
+                val directory = File(root, "notes").apply { mkdirs() }
+                val temporary = File(directory, ".$id.part")
+                val destination = File(directory, "$id.md")
+                val bytes = body.toByteArray(Charsets.UTF_8)
+                FileOutputStream(temporary).use { output ->
+                    output.write(bytes)
+                    output.fd.sync()
+                }
+                val hash = sha256(temporary)
+                if (temporary.length() != bytes.size.toLong()) {
+                    temporary.delete()
+                    throw IllegalStateException("Note content failed its post-write length check")
+                }
+                moveTemp(temporary, destination)
+                if (destination.length() != bytes.size.toLong() || sha256(destination) != hash) {
+                    destination.delete()
+                    throw IllegalStateException("Note content failed its post-write integrity check")
+                }
+                val now = System.currentTimeMillis()
+                val item = VaultItem(
+                    id = id, name = cleanTitle, mimeType = "text/markdown", category = "Notes",
+                    source = source, originalUri = null, archivedPath = destination.absolutePath,
+                    sizeBytes = bytes.size.toLong(), sha256 = hash, createdAt = now, modifiedAt = now,
+                    isArchived = true, textContent = body.take(PREVIEW_LIMIT),
+                    itemType = "NOTE", fileFamily = null, classificationState = "USER_CONFIRMED",
+                    classificationEvidence = "explicit:user-note", classifierVersion = FileClassifier.VERSION,
+                    preservationState = "PRIVATE_COPY"
+                )
+                dao.upsert(item)
+                indexTextFile(id, destination)
+                item
+            }
+        }
 
     /** Indexes an existing file without moving or copying it. */
     suspend fun indexFile(file: File, source: String = "Device storage"): VaultItem? = withContext(Dispatchers.IO) {
