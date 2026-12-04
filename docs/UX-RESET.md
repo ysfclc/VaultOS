@@ -70,3 +70,14 @@ Capture should be a clear primary action, not an icon whose behavior users must 
 
 - Android core quality guidelines: https://developer.android.com/docs/quality-guidelines/core-app-quality
 - Adaptive layouts and window size classes: https://developer.android.com/develop/adaptive-apps/guides/adaptive-dos-and-donts
+
+
+## Library UI increment
+
+- The app now opens directly into Library rather than the statistics-first Home dashboard.
+- The Library has simple All / Saved / On device / Pinned filters and uses a quieter, divider-based list rather than a stack of heavy cards.
+- Item rows distinguish a private VaultOS copy from a reference to a file that remains on the device.
+- A single **Save** action opens a bottom sheet with two explicit actions: Paste clipboard and Import files. Clipboard history and search remain separate top-bar actions.
+- The former duplicate Library tab under Browse was removed in the previous increment; Browse is for device folders and Recycle Bin.
+
+This is a first UI direction, not final visual acceptance. Detail presentation, accessibility, light/dark theme behavior and target-device usability still require review.

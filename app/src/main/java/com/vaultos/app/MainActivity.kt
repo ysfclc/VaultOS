@@ -242,6 +242,7 @@ private fun VaultApp(activity: MainActivity, repository: VaultRepository, resume
     var activeSearchQuery by remember { mutableStateOf("") }
     LaunchedEffect(query) { delay(250); activeSearchQuery = query.trim() }
     var searchMode by remember { mutableStateOf(false) }
+    var showCaptureSheet by remember { mutableStateOf(false) }
     var showItem by remember { mutableStateOf<VaultItem?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     val searchItems by remember(activeSearchQuery) { if (activeSearchQuery.isBlank()) flowOf(emptyList()) else dao.search(activeSearchQuery) }.collectAsState(initial = emptyList())
@@ -265,21 +266,26 @@ private fun VaultApp(activity: MainActivity, repository: VaultRepository, resume
     LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it); message = null } }
 
     MaterialTheme(colorScheme = darkColorScheme(
-        primary = Color(0xFF9AE6C1), secondary = Color(0xFF8DBBFF),
-        background = Color(0xFF0B0D10), surface = Color(0xFF14181E),
-        surfaceVariant = Color(0xFF20262E), onSurface = Color(0xFFEAF0F4)
+        primary = Color(0xFFA8D7BE), secondary = Color(0xFFB4C7E2),
+        background = Color(0xFF101411), surface = Color(0xFF171D19),
+        surfaceVariant = Color(0xFF252E28), onSurface = Color(0xFFE9EFEA)
     )) {
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Column { Text("VaultOS", fontWeight = FontWeight.Bold); Text("Your phone. One library.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
+                    title = { Column { Text("VaultOS", fontWeight = FontWeight.Bold); Text("Personal library", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
                     actions = {
-                        IconButton(onClick = { captureClipboard(activity, repository, onMessage = { message = it }) }) { Icon(Icons.Default.ContentPaste, "Capture clipboard") }
                         IconButton(onClick = { activity.startActivity(Intent(activity, ClipboardHistoryActivity::class.java)) }) { Icon(Icons.Default.History, "Clipboard history") }
                         IconButton(onClick = { if (searchMode) query = ""; searchMode = !searchMode }) { Icon(Icons.Default.Search, "Search") }
-                        IconButton(onClick = { importLauncher.launch(arrayOf("*/*")) }) { Icon(Icons.Default.Add, "Import files") }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0B0D10))
+                )
+            },
+            floatingActionButton = {
+                ExtendedFloatingActionButton(
+                    onClick = { showCaptureSheet = true },
+                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                    text = { Text("Save") }
                 )
             },
             bottomBar = {
@@ -376,7 +382,12 @@ private fun VaultApp(activity: MainActivity, repository: VaultRepository, resume
                         onGrantAccess = { openStorageSettings(activity) },
                         onUsb = { page = Page.Usb }
                     )
-                    Page.Incoming -> ItemList(items, onItem = { showItem = it }, onPin = { item, pinned -> activity.lifecycleScope.launch { repository.setPinned(item, pinned) } })
+                    Page.Incoming -> LibraryPage(
+                        items = items,
+                        onItem = { showItem = it },
+                        onPin = { item, pinned -> activity.lifecycleScope.launch { repository.setPinned(item, pinned) } },
+                        onCapture = { showCaptureSheet = true }
+                    )
                     Page.Files -> FilesPage(activity, repository, trashItems, permissionGranted, onItem = { showItem = it }, onPermission = { openStorageSettings(activity) }, onMessage = { message = it })
                     Page.Collections -> CollectionsPage(
                         dao = dao,
@@ -391,6 +402,36 @@ private fun VaultApp(activity: MainActivity, repository: VaultRepository, resume
                     Page.Apps -> AppsPage(activity, repository, onMessage = { message = it })
                     Page.Settings -> SettingsPage(activity, repository, permissionGranted, backupLauncher, onMessage = { message = it })
                     Page.Usb -> UsbDiagnosticsPage(activity, repository, onMessage = { message = it })
+                }
+            }
+        }
+
+        if (showCaptureSheet) {
+            ModalBottomSheet(onDismissRequest = { showCaptureSheet = false }) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text("Save to VaultOS", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Text("Choose what you want to keep.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    ListItem(
+                        headlineContent = { Text("Paste clipboard") },
+                        supportingContent = { Text("Save the current clipboard text or attachments") },
+                        leadingContent = { Icon(Icons.Default.ContentPaste, contentDescription = null) },
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            showCaptureSheet = false
+                            captureClipboard(activity, repository) { message = it }
+                        }
+                    )
+                    ListItem(
+                        headlineContent = { Text("Import files") },
+                        supportingContent = { Text("Choose one or more files from this device") },
+                        leadingContent = { Icon(Icons.Default.FolderOpen, contentDescription = null) },
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            showCaptureSheet = false
+                            importLauncher.launch(arrayOf("*/*"))
+                        }
+                    )
                 }
             }
         }
@@ -607,14 +648,57 @@ private fun MorePage(onApps: () -> Unit, onSettings: () -> Unit) {
     }
 }
 
-@Composable private fun ItemList(items: List<VaultItem>, onItem: (VaultItem) -> Unit, onPin: (VaultItem, Boolean) -> Unit) {
-    if (items.isEmpty()) EmptyState("Nothing here yet", "Incoming shares and imported files will appear here.")
-    else LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
-        items(items, key = { it.id }) { item -> ItemRow(item, onClick = { onItem(item) }, onPin = { onPin(item, !item.isPinned) }) }
+@Composable @Composable
+private fun LibraryPage(
+    items: List<VaultItem>,
+    onItem: (VaultItem) -> Unit,
+    onPin: (VaultItem, Boolean) -> Unit,
+    onCapture: () -> Unit
+) {
+    var filter by remember { mutableStateOf("All") }
+    val visibleItems = remember(items, filter) {
+        when (filter) {
+            "Saved" -> items.filter { it.isArchived }
+            "On device" -> items.filter { !it.isArchived }
+            "Pinned" -> items.filter { it.isPinned }
+            else -> items
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text("Your library", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+            Text("Things you choose to keep, in one place.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
+            items(listOf("All", "Saved", "On device", "Pinned")) { option ->
+                FilterChip(selected = filter == option, onClick = { filter = option }, label = { Text(option) })
+            }
+        }
+        when {
+            items.isEmpty() -> {
+                EmptyState("Your library is empty", "Save something from another app, paste your clipboard, or import a file.")
+                FilledTonalButton(onClick = onCapture, modifier = Modifier.align(Alignment.Start)) { Text("Save your first item") }
+            }
+            visibleItems.isEmpty() -> EmptyState("Nothing in this view", "Try another filter to see more of your library.")
+            else -> LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
+            ) {
+                items(visibleItems, key = { it.id }) { item ->
+                    ItemRow(item, onClick = { onItem(item) }, onPin = { onPin(item, !item.isPinned) })
+                }
+            }
+        }
     }
 }
 
-@Composable private fun ItemRow(item: VaultItem, onClick: () -> Unit, onPin: (() -> Unit)? = null) {
+@Composable
+private fun ItemRow(item: VaultItem, onClick: () -> Unit, onPin: (() -> Unit)? = null) {
     val icon = when (item.category) {
         "Images" -> Icons.Default.Image
         "Videos" -> Icons.Default.Movie
@@ -625,17 +709,37 @@ private fun MorePage(onApps: () -> Unit, onSettings: () -> Unit) {
         "Audio" -> Icons.Default.AudioFile
         else -> Icons.Default.Description
     }
-    Card(Modifier.fillMaxWidth().clickable(onClick = onClick), colors = CardDefaults.cardColors(containerColor = Color(0xFF151A20)), shape = RoundedCornerShape(14.dp)) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-            Box(Modifier.size(42.dp).background(Color(0xFF222C35), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) { FileThumbnail(item) }
-            Column(Modifier.weight(1f)) {
-                Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 4.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                Modifier.size(46.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center
+            ) { FileThumbnail(item) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
                 Text("${item.category} · ${formatBytes(item.sizeBytes)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (item.isArchived) "Saved in VaultOS" else "On device · original stays in place",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-            if (item.isPinned) Icon(Icons.Default.PushPin, "Pinned", tint = Color(0xFF9AE6C1))
-            else Icon(if (item.isArchived) Icons.Default.Inventory2 else Icons.Default.Link, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            onPin?.let { IconButton(onClick = it) { Icon(if (item.isPinned) Icons.Default.PushPin else Icons.Default.PushPin, "Pin item", tint = if (item.isPinned) Color(0xFF9AE6C1) else MaterialTheme.colorScheme.onSurfaceVariant) } }
+            if (item.isPinned) Icon(Icons.Default.PushPin, contentDescription = "Pinned", tint = MaterialTheme.colorScheme.primary)
+            onPin?.let {
+                IconButton(onClick = it) {
+                    Icon(
+                        Icons.Default.PushPin,
+                        contentDescription = if (item.isPinned) "Unpin item" else "Pin item",
+                        tint = if (item.isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
     }
 }
 
