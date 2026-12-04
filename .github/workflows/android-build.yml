@@ -68,16 +68,8 @@ jobs:
             exit 1
           }
 
-      - name: Run unit tests, lint and build isolated preview APK
-        run: gradle --no-daemon clean testDebugUnitTest lintDebug assembleDebug
-
-      - name: Upload isolated preview APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: vaultos-preview-${{ github.run_number }}
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 14
+      - name: Run JVM tests and Android lint (no distributable APK)
+        run: gradle --no-daemon clean testDebugUnitTest lintDebug
 
       - name: Add build summary
         if: always()
