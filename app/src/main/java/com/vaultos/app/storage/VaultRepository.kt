@@ -164,7 +164,7 @@ class VaultRepository(private val context: Context) {
         captureWithEvent("SAVE_LINK", source, title, "text/uri-list") {
             withContext(Dispatchers.IO) {
                 val canonical = LinkCanonicalizer.canonicalize(url)
-                val displayTitle = title?.trim()?.take(180)?.ifBlank { null }
+                val displayTitle = title?.trim()?.take(180)?.takeIf { it.isNotBlank() }
                     ?: canonical.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#')
                 val bytes = canonical.toByteArray(Charsets.UTF_8)
                 val hash = MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
@@ -376,12 +376,17 @@ class VaultRepository(private val context: Context) {
                         val category = classification.category
                         val preview = if (category == "Text" || category == "Code") readPreview(file) else null
                         val updated = item.copy(
-                            name = file.name, mimeType = mime, category = category,
+                            name = if (item.itemType == "FILE") file.name else item.name,
+                            mimeType = if (item.itemType == "FILE") mime else item.mimeType,
+                            category = if (item.itemType == "FILE") category else item.category,
                             sizeBytes = file.length(), sha256 = hash, modifiedAt = file.lastModified(),
-                            isArchived = true, textContent = preview,
-                            itemType = "FILE", fileFamily = classification.family,
-                            classificationState = classification.state, classificationEvidence = classification.evidence,
-                            classifierVersion = classification.version, preservationState = "PRIVATE_COPY"
+                            isArchived = true, textContent = if (item.itemType == "FILE") preview else item.textContent,
+                            itemType = item.itemType,
+                            fileFamily = if (item.itemType == "FILE") classification.family else item.fileFamily,
+                            classificationState = if (item.itemType == "FILE") classification.state else item.classificationState,
+                            classificationEvidence = if (item.itemType == "FILE") classification.evidence else item.classificationEvidence,
+                            classifierVersion = if (item.itemType == "FILE") classification.version else item.classifierVersion,
+                            preservationState = "PRIVATE_COPY"
                         )
                         dao.upsert(updated)
                         if (category == "Text" || category == "Code") indexTextFile(updated.id, file)
@@ -401,12 +406,18 @@ class VaultRepository(private val context: Context) {
                         val category = classification.category
                         val preview = if (category == "Text" || category == "Code") readPreview(file) else null
                         val moved = old.copy(
-                            name = file.name, mimeType = mime, category = category,
+                            name = if (old.itemType == "FILE") file.name else old.name,
+                            mimeType = if (old.itemType == "FILE") mime else old.mimeType,
+                            category = if (old.itemType == "FILE") category else old.category,
                             archivedPath = path, sizeBytes = file.length(), sha256 = hash,
-                            modifiedAt = file.lastModified(), isArchived = true, textContent = preview,
-                            itemType = "FILE", fileFamily = classification.family,
-                            classificationState = classification.state, classificationEvidence = classification.evidence,
-                            classifierVersion = classification.version, preservationState = "PRIVATE_COPY"
+                            modifiedAt = file.lastModified(), isArchived = true,
+                            textContent = if (old.itemType == "FILE") preview else old.textContent,
+                            itemType = old.itemType,
+                            fileFamily = if (old.itemType == "FILE") classification.family else old.fileFamily,
+                            classificationState = if (old.itemType == "FILE") classification.state else old.classificationState,
+                            classificationEvidence = if (old.itemType == "FILE") classification.evidence else old.classificationEvidence,
+                            classifierVersion = if (old.itemType == "FILE") classification.version else old.classifierVersion,
+                            preservationState = "PRIVATE_COPY"
                         )
                         dao.upsert(moved)
                         if (category == "Text" || category == "Code") indexTextFile(moved.id, file)
@@ -441,12 +452,18 @@ class VaultRepository(private val context: Context) {
                 val category = classification.category
                 val preview = if (category == "Text" || category == "Code") readPreview(replacement) else null
                 dao.upsert(missing.copy(
-                    name = replacement.name, mimeType = mime, category = category,
+                    name = if (missing.itemType == "FILE") replacement.name else missing.name,
+                    mimeType = if (missing.itemType == "FILE") mime else missing.mimeType,
+                    category = if (missing.itemType == "FILE") category else missing.category,
                     archivedPath = replacement.absolutePath, sizeBytes = replacement.length(),
-                    modifiedAt = replacement.lastModified(), isArchived = true, textContent = preview,
-                    itemType = "FILE", fileFamily = classification.family,
-                    classificationState = classification.state, classificationEvidence = classification.evidence,
-                    classifierVersion = classification.version, preservationState = "PRIVATE_COPY"
+                    modifiedAt = replacement.lastModified(), isArchived = true,
+                    textContent = if (missing.itemType == "FILE") preview else missing.textContent,
+                    itemType = missing.itemType,
+                    fileFamily = if (missing.itemType == "FILE") classification.family else missing.fileFamily,
+                    classificationState = if (missing.itemType == "FILE") classification.state else missing.classificationState,
+                    classificationEvidence = if (missing.itemType == "FILE") classification.evidence else missing.classificationEvidence,
+                    classifierVersion = if (missing.itemType == "FILE") classification.version else missing.classifierVersion,
+                    preservationState = "PRIVATE_COPY"
                 ))
             } else {
                 dao.delete(missing.id)
