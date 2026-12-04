@@ -1880,7 +1880,7 @@ private fun shareItem(context: Context, item: VaultItem, onMessage: (String) -> 
 private fun shareDeviceFile(activity: Context, file: File, onMessage: (String) -> Unit) {
     val uri = runCatching { FileProvider.getUriForFile(activity, "${activity.packageName}.files", file) }.getOrNull()
     if (uri == null) { onMessage("Could not create a secure file link"); return }
-    val mime = if (file.isDirectory) "resource/folder" else android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream"
+    val mime = if (file.isDirectory) "resource/folder" else FileMimeTypeResolver.resolve(file.name, null)
     val intent = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     runCatching { activity.startActivity(Intent.createChooser(intent, "Share file")) }.onFailure { onMessage("Could not share this file") }
 }
@@ -1888,7 +1888,7 @@ private fun shareDeviceFile(activity: Context, file: File, onMessage: (String) -
 private fun openDeviceFile(activity: Context, file: File, onMessage: (String) -> Unit) {
     val uri = runCatching { FileProvider.getUriForFile(activity, "${activity.packageName}.files", file) }.getOrNull()
     if (uri == null) { onMessage("Could not create a secure file link"); return }
-    val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream"
+    val mime = FileMimeTypeResolver.resolve(file.name, null)
     val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     runCatching { activity.startActivity(Intent.createChooser(intent, "Open with")) }.onFailure { onMessage("No application can open this file") }
 }
