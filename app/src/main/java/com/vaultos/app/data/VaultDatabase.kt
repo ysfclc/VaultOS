@@ -442,7 +442,7 @@ abstract class VaultDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE items ADD COLUMN itemType TEXT NOT NULL DEFAULT 'FILE'")
                 db.execSQL("ALTER TABLE items ADD COLUMN fileFamily TEXT")
-                db.execSQL("ALTER TABLE items ADD COLUMN classificationState TEXT NOT NULL DEFAULT 'NEEDS_REVIEW'")
+                db.execSQL("ALTER TABLE items ADD COLUMN classificationState TEXT NOT NULL DEFAULT 'CLASSIFIED'")
                 db.execSQL("ALTER TABLE items ADD COLUMN classificationEvidence TEXT")
                 db.execSQL("ALTER TABLE items ADD COLUMN classifierVersion TEXT")
                 db.execSQL("ALTER TABLE items ADD COLUMN preservationState TEXT NOT NULL DEFAULT 'DEVICE_REFERENCE'")
