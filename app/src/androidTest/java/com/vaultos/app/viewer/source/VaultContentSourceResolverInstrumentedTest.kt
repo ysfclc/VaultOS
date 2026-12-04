@@ -35,7 +35,7 @@ class VaultContentSourceResolverInstrumentedTest {
     @Test
     fun opensAuthorizedContentUriThroughContentResolver() {
         val uri = Uri.parse("content://com.vaultos.app.testcontent/readable")
-        val source = resolver.resolve(item(originalUri = uri.toString(), preservation = "DEVICE_REFERENCE"))
+        val source = resolver.resolve(item(archivedPath = null, originalUri = uri.toString(), preservation = "DEVICE_REFERENCE"))
         assertTrue(source is ContentSourceResolution.ContentProvider)
 
         val opened = resolver.openInputStream(source)
