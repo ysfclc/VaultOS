@@ -190,6 +190,7 @@ interface VaultDao {
               items.name LIKE '%' || :query || '%'
            OR items.textContent LIKE '%' || :query || '%'
            OR items.category LIKE '%' || :query || '%'
+           OR items.canonicalUrl LIKE '%' || :query || '%'
            OR item_metadata.title LIKE '%' || :query || '%'
            OR item_metadata.author LIKE '%' || :query || '%'
            OR item_metadata.subject LIKE '%' || :query || '%'
@@ -394,7 +395,7 @@ interface VaultDao {
     @Query("SELECT * FROM clipboard_history WHERE contentType = 'text' ORDER BY capturedAt DESC LIMIT 1")
     suspend fun latestClipboardText(): ClipboardHistoryEntry?
 
-    @Query("SELECT * FROM items WHERE isTrashed = 0 AND category IN ('Text','Code') ORDER BY createdAt DESC LIMIT 1")
+    @Query("SELECT * FROM items WHERE isTrashed = 0 AND itemType IN ('TEXT','NOTE') ORDER BY createdAt DESC LIMIT 1")
     suspend fun latestTextItem(): VaultItem?
 }
 
