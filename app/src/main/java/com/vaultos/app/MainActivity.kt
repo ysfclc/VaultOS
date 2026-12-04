@@ -61,6 +61,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.vaultos.app.util.FileMimeTypeResolver
 import com.vaultos.app.data.VaultDatabase
 import com.vaultos.app.data.VaultItem
 import com.vaultos.app.data.VaultDao
@@ -1848,7 +1849,8 @@ private fun openItem(context: Context, item: VaultItem, onMessage: (String) -> U
         else -> null
     }
     if (uri == null) { onMessage("Original file is no longer available"); return }
-    val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, item.mimeType).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    val mimeType = FileMimeTypeResolver.resolve(item.name, item.mimeType, item.itemType == "TEXT")
+    val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mimeType).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     runCatching { context.startActivity(Intent.createChooser(intent, "Open with")) }
         .onFailure { onMessage("No compatible app found to open this file") }
 }
@@ -1870,7 +1872,8 @@ private fun shareItem(context: Context, item: VaultItem, onMessage: (String) -> 
         else -> null
     }
     if (uri == null) { onMessage("File is not available to share"); return }
-    val intent = Intent(Intent.ACTION_SEND).setType(item.mimeType).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    val mimeType = FileMimeTypeResolver.resolve(item.name, item.mimeType, item.itemType == "TEXT")
+    val intent = Intent(Intent.ACTION_SEND).setType(mimeType).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     context.startActivity(Intent.createChooser(intent, "Share file"))
 }
 
