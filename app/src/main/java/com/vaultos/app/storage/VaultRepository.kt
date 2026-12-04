@@ -8,6 +8,7 @@ import com.vaultos.app.data.SearchChunk
 import com.vaultos.app.data.VaultDatabase
 import com.vaultos.app.data.VaultItem
 import com.vaultos.app.util.FileClassifier
+import com.vaultos.app.util.FileMimeTypeResolver
 import com.vaultos.app.util.LinkCanonicalizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -55,8 +56,9 @@ class VaultRepository(private val context: Context) {
         }
         if (name.isBlank()) name = "Imported_${System.currentTimeMillis()}"
         name = FileClassifier.safeFileName(name)
-        val mime = resolver.getType(uri) ?: if (suppliedText != null) "text/plain" else "application/octet-stream"
-        val classification = FileClassifier.classifyDetailed(name, mime, suppliedText != null)
+        val declaredMime = resolver.getType(uri)
+        val mime = FileMimeTypeResolver.resolve(name, declaredMime, suppliedText != null)
+        val classification = FileClassifier.classifyDetailed(name, declaredMime ?: mime, suppliedText != null)
         val category = classification.category
         val itemType = if (suppliedText != null) "TEXT" else "FILE"
         val targetDir = File(root, folderFor(category)).apply { mkdirs() }
@@ -637,8 +639,7 @@ class VaultRepository(private val context: Context) {
         return digest.digest().toHex()
     }
 
-    private fun mimeFor(name: String): String = android.webkit.MimeTypeMap.getSingleton()
-        .getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
+    private fun mimeFor(name: String): String = FileMimeTypeResolver.resolve(name, null)
 
     private fun folderFor(category: String) = category.lowercase().replace(' ', '_').replace('&', 'n')
 
