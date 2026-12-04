@@ -388,7 +388,7 @@ private fun VaultApp(activity: MainActivity, repository: VaultRepository, resume
                         onPin = { item, pinned -> activity.lifecycleScope.launch { repository.setPinned(item, pinned) } },
                         onCapture = { showCaptureSheet = true }
                     )
-                    Page.Files -> FilesPage(activity, repository, trashItems, permissionGranted, onItem = { showItem = it }, onPermission = { openStorageSettings(activity) }, onMessage = { message = it })
+                    Page.Files -> FilesPage(activity, repository, trashItems, permissionGranted, onPermission = { openStorageSettings(activity) }, onMessage = { message = it })
                     Page.Collections -> CollectionsPage(
                         dao = dao,
                         items = items,
@@ -685,7 +685,7 @@ private fun LibraryPage(
             }
             visibleItems.isEmpty() -> EmptyState("Nothing in this view", "Try another filter to see more of your library.")
             else -> LazyColumn(
-                Modifier.fillMaxSize(),
+                Modifier.weight(1f),
                 contentPadding = PaddingValues(bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
@@ -985,7 +985,7 @@ private fun normalizeLibraryLabel(raw: String): Pair<String, String>? {
 
 @Composable private fun FilesPage(
     activity: MainActivity, repository: VaultRepository, trashItems: List<VaultItem>,
-    permissionGranted: Boolean, onItem: (VaultItem) -> Unit, onPermission: () -> Unit, onMessage: (String) -> Unit
+    permissionGranted: Boolean, onPermission: () -> Unit, onMessage: (String) -> Unit
 ) {
     var mode by remember { mutableStateOf("Folders") }
     Column(Modifier.fillMaxSize()) {
