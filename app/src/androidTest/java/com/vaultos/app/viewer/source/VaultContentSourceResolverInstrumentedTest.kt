@@ -12,6 +12,7 @@ import org.junit.Before
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
+import java.security.MessageDigest
 
 class VaultContentSourceResolverInstrumentedTest {
     private lateinit var context: Context
@@ -26,8 +27,7 @@ class VaultContentSourceResolverInstrumentedTest {
             mkdirs()
         }
         resolver = VaultContentSourceResolver(context, vaultRoot)
-        File(context.cacheDir, "phase0-provider-source.txt").writeText("VaultOS provider fixture")
-    }
+     }
 
     @Test
     fun opensAuthorizedContentUriThroughContentResolver() {
@@ -111,6 +111,48 @@ class VaultContentSourceResolverInstrumentedTest {
         )
         assertTrue(source is ContentSourceResolution.MetadataOnly)
         assertFalse(source is ContentSourceResolution.ContentProvider)
+    }
+
+
+    @Test
+    fun rejectsArchivedPathWhosePreservationStateClaimsDeviceReference() {
+        val payload = File(vaultRoot, "image.jpg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val source = resolver.resolve(
+            item(
+                archivedPath = payload.absolutePath,
+                originalUri = Uri.fromFile(payload).toString(),
+                preservation = "DEVICE_REFERENCE"
+            )
+        )
+        assertTrue(source is ContentSourceResolution.Unsafe)
+    }
+
+    @Test
+    fun verifiesPrivateCopyLengthAndHashOnlyWhenRequested() {
+        val payload = File(vaultRoot, "verified.bin").apply { writeText("preserved bytes") }
+        val bytes = payload.readBytes()
+        val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        val record = item(archivedPath = payload.absolutePath).copy(
+            name = payload.name,
+            sizeBytes = bytes.size.toLong(),
+            sha256 = hash
+        )
+        val source = resolver.resolve(record)
+        assertEquals(IntegrityVerification.VERIFIED, resolver.verifyIntegrity(record, source))
+        val changedRecord = record.copy(sizeBytes = bytes.size.toLong() + 1L)
+        assertEquals(IntegrityVerification.MISMATCH, resolver.verifyIntegrity(changedRecord, source))
+    }
+
+    @Test
+    fun rejectsRemoteAuthorityOnFileUris() {
+        val source = resolver.resolve(
+            item(
+                archivedPath = null,
+                originalUri = "file://remote-host/tmp/file.txt",
+                preservation = "DEVICE_REFERENCE"
+            )
+        )
+        assertTrue(source is ContentSourceResolution.Unsafe)
     }
 
     private fun item(
