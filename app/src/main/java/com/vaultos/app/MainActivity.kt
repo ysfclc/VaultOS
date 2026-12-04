@@ -65,6 +65,7 @@ import androidx.work.WorkManager
 import com.vaultos.app.viewer.source.ContentSourceResolution
 import com.vaultos.app.viewer.source.ExternalUriResult
 import com.vaultos.app.viewer.source.SourceDescriptorResult
+import com.vaultos.app.viewer.source.SourceReadResult
 import com.vaultos.app.viewer.source.VaultContentSourceResolver
 import com.vaultos.app.util.FileMimeTypeResolver
 import com.vaultos.app.data.VaultDatabase
@@ -1375,7 +1376,7 @@ private fun decodeVaultThumbnail(context: Context, item: VaultItem, maxDimension
         is ContentSourceResolution.ContentProvider -> {
             val key = "${item.id}:${source.uri}:${item.sizeBytes}:${item.modifiedAt}:$maxDimension"
             thumbnailCache.get(key) ?: runCatching {
-                decodeContentThumbnail(context, resolver, source.uri, item.name, item.mimeType, maxDimension)
+                decodeContentThumbnail(context, resolver, source, item.name, item.mimeType, maxDimension)
             }.getOrNull()?.also { thumbnailCache.put(key, it) }
         }
         else -> null
@@ -1401,7 +1402,7 @@ private fun decodeVaultThumbnail(file: File, maxDimension: Int): Bitmap? {
 private fun decodeContentThumbnail(
     context: Context,
     sourceResolver: VaultContentSourceResolver,
-    uri: Uri,
+    source: ContentSourceResolution.ContentProvider,
     name: String,
     mimeType: String,
     maxDimension: Int
@@ -1409,12 +1410,13 @@ private fun decodeContentThumbnail(
     val mime = FileMimeTypeResolver.resolve(name, mimeType)
     return when {
         mime == "application/pdf" -> {
-            when (val opened = sourceResolver.openFileDescriptor(ContentSourceResolution.ContentProvider(uri))) {
+            when (val opened = sourceResolver.openFileDescriptor(source)) {
                 is SourceDescriptorResult.Opened -> opened.descriptor.use { decodePdfFirstPage(it, maxDimension) }
                 else -> null
             }
         }
         mime.startsWith("video/") -> {
+            val uri = (sourceResolver.externalUri(source) as? ExternalUriResult.Ready)?.uri ?: return null
             val retriever = MediaMetadataRetriever()
             try {
                 retriever.setDataSource(context, uri)
@@ -1424,6 +1426,7 @@ private fun decodeContentThumbnail(
             }
         }
         mime.startsWith("audio/") -> {
+            val uri = (sourceResolver.externalUri(source) as? ExternalUriResult.Ready)?.uri ?: return null
             val retriever = MediaMetadataRetriever()
             val bytes = try {
                 retriever.setDataSource(context, uri)
@@ -1433,7 +1436,27 @@ private fun decodeContentThumbnail(
             } ?: return null
             decodeSampledImage(bytes, maxDimension)
         }
-        else -> decodeSampledImage(context, uri, maxDimension)
+        else -> decodeSampledImage(sourceResolver, source, maxDimension)
+    }
+}
+
+private fun decodeSampledImage(
+    sourceResolver: VaultContentSourceResolver,
+    source: ContentSourceResolution.ContentProvider,
+    maxDimension: Int
+): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    val boundsStream = (sourceResolver.openInputStream(source) as? SourceReadResult.Opened)?.stream ?: return null
+    boundsStream.use { BitmapFactory.decodeStream(it, null, bounds) }
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (bounds.outWidth / sample > maxDimension * 2 || bounds.outHeight / sample > maxDimension * 2) sample *= 2
+    val imageStream = (sourceResolver.openInputStream(source) as? SourceReadResult.Opened)?.stream ?: return null
+    return imageStream.use {
+        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.RGB_565
+        })
     }
 }
 
