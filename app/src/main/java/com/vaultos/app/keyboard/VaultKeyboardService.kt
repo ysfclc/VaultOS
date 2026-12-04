@@ -1435,7 +1435,7 @@ class VaultKeyboardService : InputMethodService(), SpellCheckerSession.SpellChec
 
     private fun captureClipboard(showToast: Boolean) {
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-        if (!showToast && !prefs.getBoolean(KEY_AUTO_CAPTURE, true)) return
+        if (!showToast && !prefs.getBoolean(KEY_AUTO_CAPTURE, false)) return
         val info = currentInputEditorInfo
         val variation = info?.inputType?.and(InputType.TYPE_MASK_VARIATION)
         if (variation != null && variation in setOf(
