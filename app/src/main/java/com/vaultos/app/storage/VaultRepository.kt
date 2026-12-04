@@ -223,6 +223,45 @@ class VaultRepository(private val context: Context) {
             }
         }
 
+    private suspend fun captureWithEvent(
+        action: String,
+        source: String,
+        inputName: String?,
+        declaredMimeType: String?,
+        operation: suspend () -> VaultItem
+    ): VaultItem = withContext(Dispatchers.IO) {
+        val eventId = UUID.randomUUID().toString()
+        dao.insertCaptureEvent(CaptureEvent(
+            id = eventId, itemId = null, action = action, source = source, status = "STARTED",
+            startedAt = System.currentTimeMillis(), completedAt = null, inputName = inputName,
+            declaredMimeType = declaredMimeType, classificationEvidence = null,
+            failureCode = null, failureMessage = null
+        ))
+        try {
+            val item = operation()
+            dao.finishCaptureEvent(
+                id = eventId, itemId = item.id, status = "COMPLETED",
+                completedAt = System.currentTimeMillis(), inputName = item.name,
+                declaredMimeType = item.mimeType, evidence = item.classificationEvidence,
+                failureCode = null, failureMessage = null
+            )
+            item
+        } catch (cancelled: CancellationException) {
+            runCatching {
+                dao.finishCaptureEvent(eventId, null, "CANCELLED", System.currentTimeMillis(), null, null, null, "CANCELLED", null)
+            }
+            throw cancelled
+        } catch (failure: Throwable) {
+            runCatching {
+                dao.finishCaptureEvent(
+                    eventId, null, "FAILED", System.currentTimeMillis(), null, null, null,
+                    failure::class.java.simpleName, failure.message?.take(500)
+                )
+            }
+            throw failure
+        }
+    }
+
     /** Indexes an existing file without moving or copying it. */
     suspend fun indexFile(file: File, source: String = "Device storage"): VaultItem? = withContext(Dispatchers.IO) {
         if (!file.isFile || !file.canRead() || file.length() < 0L) return@withContext null
