@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.test.core.app.ApplicationProvider
 import com.vaultos.app.data.VaultItem
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -223,6 +224,37 @@ class VaultContentSourceResolverInstrumentedTest {
         val outside = File(context.cacheDir, "not-in-vault.bin").apply { writeText("outside") }
         val record = item(archivedPath = outside.absolutePath)
         assertTrue(VaultExternalHandoff(context).open(record) is ExternalHandoffResult.Unavailable)
+    }
+
+
+    @Test
+    fun readingPreservedPayloadDoesNotMutateBytesOrItemProvenance() {
+        val payload = File(vaultRoot, "immutable.bin").apply { writeText("original payload bytes") }
+        val before = payload.readBytes()
+        val record = item(archivedPath = payload.absolutePath).copy(
+            sizeBytes = before.size.toLong(),
+            sha256 = MessageDigest.getInstance("SHA-256").digest(before).joinToString("") { "%02x".format(it) }
+        )
+        val originalRecord = record.copy()
+        val source = resolver.resolve(record)
+        val opened = resolver.openInputStream(source) as SourceReadResult.Opened
+        opened.stream.use { it.readBytes() }
+        assertArrayEquals(before, payload.readBytes())
+        assertEquals(originalRecord, record)
+    }
+
+    @Test
+    fun malformedContentUriProducesTypedMissingOrFailureResult() {
+        val source = resolver.resolve(
+            item(
+                archivedPath = null,
+                originalUri = "content:/missing-authority",
+                preservation = "DEVICE_REFERENCE"
+            )
+        )
+        assertTrue(source is ContentSourceResolution.ContentProvider)
+        val result = resolver.openInputStream(source)
+        assertTrue(result is SourceReadResult.Missing || result is SourceReadResult.Failed)
     }
 
     private fun item(
