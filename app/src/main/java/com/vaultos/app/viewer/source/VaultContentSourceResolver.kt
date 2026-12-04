@@ -1,10 +1,12 @@
 package com.vaultos.app.viewer.source
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.core.content.FileProvider
 import com.vaultos.app.data.VaultItem
+import com.vaultos.app.util.FileMimeTypeResolver
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileNotFoundException
@@ -51,6 +53,42 @@ enum class IntegrityVerification {
     MISMATCH,
     NOT_RECORDED,
     UNREADABLE
+}
+
+sealed interface ExternalHandoffResult {
+    data class Ready(val intent: Intent, val chooserTitle: String) : ExternalHandoffResult
+    data class Unavailable(val reason: String) : ExternalHandoffResult
+}
+
+/** Builds explicit Android handoffs only after the source has passed resolution. */
+class VaultExternalHandoff(context: Context) {
+    private val resolver = VaultContentSourceResolver(context)
+
+    fun open(item: VaultItem): ExternalHandoffResult {
+        val uri = when (val result = resolver.externalUri(resolver.resolve(item))) {
+            is ExternalUriResult.Ready -> result.uri
+            is ExternalUriResult.Unavailable -> return ExternalHandoffResult.Unavailable(result.reason)
+        }
+        val mime = FileMimeTypeResolver.resolve(item.name, item.mimeType, item.itemType == "TEXT")
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, mime)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        return ExternalHandoffResult.Ready(intent, "Open with")
+    }
+
+    fun share(item: VaultItem): ExternalHandoffResult {
+        val uri = when (val result = resolver.externalUri(resolver.resolve(item))) {
+            is ExternalUriResult.Ready -> result.uri
+            is ExternalUriResult.Unavailable -> return ExternalHandoffResult.Unavailable(result.reason)
+        }
+        val isText = item.itemType == "TEXT" || item.itemType == "NOTE"
+        val mime = if (isText) "text/plain" else FileMimeTypeResolver.resolve(item.name, item.mimeType)
+        val intent = Intent(Intent.ACTION_SEND)
+            .setType(mime)
+            .putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        return ExternalHandoffResult.Ready(intent, if (isText) "Share text" else "Share file")
+    }
 }
 
 /**
