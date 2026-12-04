@@ -26,6 +26,7 @@ sealed interface SourceReadResult {
     data class PermissionRevoked(val reason: String? = null) : SourceReadResult
     data class Missing(val reason: String? = null) : SourceReadResult
     data class Unsupported(val reason: String) : SourceReadResult
+    data class Unsafe(val reason: String) : SourceReadResult
     data class Failed(val reason: String? = null) : SourceReadResult
 }
 
@@ -63,6 +64,9 @@ class VaultContentSourceResolver(
 
         val archivedPath = item.archivedPath?.takeIf { it.isNotBlank() }
         if (archivedPath != null) {
+            if (preservation != "PRIVATE_COPY") {
+                return ContentSourceResolution.Unsafe("An archived path conflicts with preservation state $preservation")
+            }
             return resolvePrivateCopy(archivedPath)
         }
         if (preservation == "PRIVATE_COPY") {
@@ -129,7 +133,7 @@ class VaultContentSourceResolver(
                 is ContentSourceResolution.Missing ->
                     return SourceReadResult.Missing(source.reason)
                 is ContentSourceResolution.Unsafe ->
-                    return SourceReadResult.Unsupported(source.reason)
+                    return SourceReadResult.Unsafe(source.reason)
                 is ContentSourceResolution.Unsupported ->
                     return SourceReadResult.Unsupported("Unsupported URI scheme: ${source.scheme ?: "none"}")
             }
