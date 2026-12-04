@@ -95,6 +95,7 @@ object VaultBackupManager {
                 put("classifierVersion", item.classifierVersion ?: JSONObject.NULL)
                 put("preservationState", item.preservationState)
                 put("canonicalUrl", item.canonicalUrl ?: JSONObject.NULL)
+                put("rawUrl", item.rawUrl ?: JSONObject.NULL)
             })
         }
         val tagRecords = JSONArray().apply { userTags.forEach { tag -> put(JSONObject().apply {
@@ -355,6 +356,7 @@ object VaultBackupManager {
                     val restoredPreservationState = row.optString("preservationState").takeIf { it.isNotBlank() }
                         ?: if (backupRelative != null) "PRIVATE_COPY" else "DEVICE_REFERENCE"
                     val restoredCanonicalUrl = row.optString("canonicalUrl").takeIf { it.isNotBlank() && it != "null" }
+                    val restoredRawUrl = row.optString("rawUrl").takeIf { it.isNotBlank() && it != "null" }
                     if (backupRelative == null) {
                         // Indexed-only records are restored as references, not fake archive
                         // copies. The original path may be unavailable on a replacement phone.
@@ -368,7 +370,7 @@ object VaultBackupManager {
                             itemType = restoredItemType, fileFamily = restoredFileFamily,
                             classificationState = restoredClassificationState, classificationEvidence = restoredEvidence,
                             classifierVersion = restoredClassifierVersion, preservationState = restoredPreservationState,
-                            canonicalUrl = restoredCanonicalUrl
+                            canonicalUrl = restoredCanonicalUrl, rawUrl = restoredRawUrl
                         )
                         dao.upsert(item)
                         val sourceFile = originalUri?.takeIf { it.startsWith("file:") }?.let { Uri.parse(it).path?.let(::File) }
@@ -401,7 +403,7 @@ object VaultBackupManager {
                         itemType = restoredItemType, fileFamily = restoredFileFamily,
                         classificationState = restoredClassificationState, classificationEvidence = restoredEvidence,
                         classifierVersion = restoredClassifierVersion, preservationState = restoredPreservationState,
-                        canonicalUrl = restoredCanonicalUrl
+                        canonicalUrl = restoredCanonicalUrl, rawUrl = restoredRawUrl
                     )
                     dao.upsert(item)
                     if (item.category == "Text" || item.category == "Code") repository.reindexText(item.id, file)
