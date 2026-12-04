@@ -2,6 +2,7 @@ package com.vaultos.app.viewer.source
 
 import android.content.Context
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import androidx.core.content.FileProvider
 import com.vaultos.app.data.VaultItem
 import java.io.File
@@ -28,6 +29,15 @@ sealed interface SourceReadResult {
     data class Unsupported(val reason: String) : SourceReadResult
     data class Unsafe(val reason: String) : SourceReadResult
     data class Failed(val reason: String? = null) : SourceReadResult
+}
+
+sealed interface SourceDescriptorResult {
+    data class Opened(val descriptor: ParcelFileDescriptor) : SourceDescriptorResult
+    data class PermissionRevoked(val reason: String? = null) : SourceDescriptorResult
+    data class Missing(val reason: String? = null) : SourceDescriptorResult
+    data class Unsafe(val reason: String) : SourceDescriptorResult
+    data class Unsupported(val reason: String) : SourceDescriptorResult
+    data class Failed(val reason: String? = null) : SourceDescriptorResult
 }
 
 sealed interface ExternalUriResult {
@@ -146,6 +156,38 @@ class VaultContentSourceResolver(
             SourceReadResult.Failed(failure.message)
         } catch (failure: RuntimeException) {
             SourceReadResult.Failed(failure.message)
+        }
+    }
+
+    /** Opens a seekable descriptor for renderers such as PdfRenderer and Media3. */
+    fun openFileDescriptor(source: ContentSourceResolution): SourceDescriptorResult {
+        return try {
+            val descriptor = when (source) {
+                is ContentSourceResolution.PrivateCopy ->
+                    ParcelFileDescriptor.open(source.file, ParcelFileDescriptor.MODE_READ_ONLY)
+                is ContentSourceResolution.DeviceFile ->
+                    ParcelFileDescriptor.open(source.file, ParcelFileDescriptor.MODE_READ_ONLY)
+                is ContentSourceResolution.ContentProvider ->
+                    context.contentResolver.openFileDescriptor(source.uri, "r")
+                        ?: return SourceDescriptorResult.Missing("The content provider returned no file descriptor")
+                is ContentSourceResolution.MetadataOnly ->
+                    return SourceDescriptorResult.Unsupported(source.reason)
+                is ContentSourceResolution.Missing ->
+                    return SourceDescriptorResult.Missing(source.reason)
+                is ContentSourceResolution.Unsafe ->
+                    return SourceDescriptorResult.Unsafe(source.reason)
+                is ContentSourceResolution.Unsupported ->
+                    return SourceDescriptorResult.Unsupported("Unsupported URI scheme: ${source.scheme ?: "none"}")
+            }
+            SourceDescriptorResult.Opened(descriptor)
+        } catch (failure: SecurityException) {
+            SourceDescriptorResult.PermissionRevoked(failure.message)
+        } catch (failure: FileNotFoundException) {
+            SourceDescriptorResult.Missing(failure.message)
+        } catch (failure: IOException) {
+            SourceDescriptorResult.Failed(failure.message)
+        } catch (failure: RuntimeException) {
+            SourceDescriptorResult.Failed(failure.message)
         }
     }
 
