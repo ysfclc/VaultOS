@@ -1,6 +1,7 @@
 package com.vaultos.app.viewer.source
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.test.core.app.ApplicationProvider
@@ -167,6 +168,44 @@ class VaultContentSourceResolverInstrumentedTest {
             )
         )
         assertTrue(source is ContentSourceResolution.Unsafe)
+    }
+
+
+    @Test
+    fun buildsOpenHandoffWithResolvedMimeAndReadGrant() {
+        val payload = File(vaultRoot, "photo.jpg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val record = item(archivedPath = payload.absolutePath).copy(name = "photo.jpg", mimeType = "image/jpeg")
+        val result = VaultExternalHandoff(context).open(record)
+        assertTrue(result is ExternalHandoffResult.Ready)
+        val intent = (result as ExternalHandoffResult.Ready).intent
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals("image/jpeg", intent.type)
+        assertTrue(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+        assertEquals("content", intent.data?.scheme)
+    }
+
+    @Test
+    fun buildsShareHandoffWithoutReadingOrShorteningText() {
+        val payload = File(vaultRoot, "note.txt").apply { writeText("complete note body") }
+        val record = item(archivedPath = payload.absolutePath).copy(
+            name = "note.txt",
+            mimeType = "text/plain",
+            itemType = "NOTE"
+        )
+        val result = VaultExternalHandoff(context).share(record)
+        assertTrue(result is ExternalHandoffResult.Ready)
+        val intent = (result as ExternalHandoffResult.Ready).intent
+        assertEquals(Intent.ACTION_SEND, intent.action)
+        assertEquals("text/plain", intent.type)
+        assertTrue(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) != null)
+        assertTrue(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+    }
+
+    @Test
+    fun refusesExternalHandoffForUnsafePrivatePath() {
+        val outside = File(context.cacheDir, "not-in-vault.bin").apply { writeText("outside") }
+        val record = item(archivedPath = outside.absolutePath)
+        assertTrue(VaultExternalHandoff(context).open(record) is ExternalHandoffResult.Unavailable)
     }
 
     private fun item(
