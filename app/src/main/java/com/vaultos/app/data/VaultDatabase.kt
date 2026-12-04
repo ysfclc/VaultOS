@@ -1,5 +1,6 @@
 package com.vaultos.app.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -39,7 +40,15 @@ data class VaultItem(
     val textContent: String? = null,
     val isTrashed: Boolean = false,
     val trashedAt: Long? = null,
-    val trashOriginalPath: String? = null
+    val trashOriginalPath: String? = null,
+    @ColumnInfo(defaultValue = "'FILE'") val itemType: String = "FILE",
+    val fileFamily: String? = null,
+    @ColumnInfo(defaultValue = "'CLASSIFIED'") val classificationState: String = "CLASSIFIED",
+    val classificationEvidence: String? = null,
+    val classifierVersion: String? = null,
+    @ColumnInfo(defaultValue = "'DEVICE_REFERENCE'") val preservationState: String = "DEVICE_REFERENCE",
+    val canonicalUrl: String? = null,
+    val rawUrl: String? = null
 )
 
 @Entity(tableName = "search_chunks", indices = [Index("itemId")])
@@ -141,6 +150,23 @@ data class ClipboardHistoryEntry(
     val isPinned: Boolean = false
 )
 
+
+@Entity(tableName = "capture_events", indices = [Index("itemId"), Index("startedAt"), Index("status")], foreignKeys = [ForeignKey(entity = VaultItem::class, parentColumns = ["id"], childColumns = ["itemId"], onDelete = ForeignKey.SET_NULL)])
+data class CaptureEvent(
+    @PrimaryKey val id: String,
+    val itemId: String?,
+    val action: String,
+    val source: String,
+    val status: String,
+    val startedAt: Long,
+    val completedAt: Long?,
+    val inputName: String?,
+    val declaredMimeType: String?,
+    val classificationEvidence: String?,
+    val failureCode: String?,
+    val failureMessage: String?
+)
+
 data class DuplicateGroup(val hash: String, val itemCount: Int, val totalBytes: Long)
 
 @Dao
@@ -165,6 +191,8 @@ interface VaultDao {
               items.name LIKE '%' || :query || '%'
            OR items.textContent LIKE '%' || :query || '%'
            OR items.category LIKE '%' || :query || '%'
+           OR items.canonicalUrl LIKE '%' || :query || '%'
+           OR items.rawUrl LIKE '%' || :query || '%'
            OR item_metadata.title LIKE '%' || :query || '%'
            OR item_metadata.author LIKE '%' || :query || '%'
            OR item_metadata.subject LIKE '%' || :query || '%'
@@ -324,6 +352,21 @@ interface VaultDao {
     @Query("SELECT * FROM collection_item_cross_ref")
     suspend fun allCollectionItemsNow(): List<CollectionItemCrossRef>
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCaptureEvent(event: CaptureEvent)
+
+    @Query("UPDATE capture_events SET itemId = :itemId, status = :status, completedAt = :completedAt, inputName = COALESCE(:inputName, inputName), declaredMimeType = COALESCE(:declaredMimeType, declaredMimeType), classificationEvidence = :evidence, failureCode = :failureCode, failureMessage = :failureMessage WHERE id = :id")
+    suspend fun finishCaptureEvent(id: String, itemId: String?, status: String, completedAt: Long, inputName: String?, declaredMimeType: String?, evidence: String?, failureCode: String?, failureMessage: String?)
+
+    @Query("SELECT * FROM capture_events ORDER BY startedAt DESC")
+    fun observeCaptureEvents(): Flow<List<CaptureEvent>>
+
+    @Query("SELECT * FROM capture_events ORDER BY startedAt DESC")
+    suspend fun allCaptureEventsNow(): List<CaptureEvent>
+
+    @Query("SELECT * FROM items WHERE isTrashed = 0 AND classificationState = 'NEEDS_REVIEW' ORDER BY createdAt DESC")
+    fun observeReviewQueue(): Flow<List<VaultItem>>
+
     @Query("SELECT * FROM items WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): VaultItem?
 
@@ -354,11 +397,11 @@ interface VaultDao {
     @Query("SELECT * FROM clipboard_history WHERE contentType = 'text' ORDER BY capturedAt DESC LIMIT 1")
     suspend fun latestClipboardText(): ClipboardHistoryEntry?
 
-    @Query("SELECT * FROM items WHERE isTrashed = 0 AND category IN ('Text','Code') ORDER BY createdAt DESC LIMIT 1")
+    @Query("SELECT * FROM items WHERE isTrashed = 0 AND itemType IN ('TEXT','NOTE') ORDER BY createdAt DESC LIMIT 1")
     suspend fun latestTextItem(): VaultItem?
 }
 
-@Database(entities = [VaultItem::class, SearchChunk::class, UserTag::class, ItemTagCrossRef::class, UserCollection::class, CollectionItemCrossRef::class, SavedSearch::class, ItemMetadata::class, ClipboardHistoryEntry::class], version = 4, exportSchema = false)
+@Database(entities = [VaultItem::class, SearchChunk::class, UserTag::class, ItemTagCrossRef::class, UserCollection::class, CollectionItemCrossRef::class, SavedSearch::class, ItemMetadata::class, ClipboardHistoryEntry::class, CaptureEvent::class], version = 5, exportSchema = false)
 abstract class VaultDatabase : RoomDatabase() {
     abstract fun dao(): VaultDao
 
@@ -398,6 +441,24 @@ abstract class VaultDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE items ADD COLUMN itemType TEXT NOT NULL DEFAULT 'FILE'")
+                db.execSQL("ALTER TABLE items ADD COLUMN fileFamily TEXT")
+                db.execSQL("ALTER TABLE items ADD COLUMN classificationState TEXT NOT NULL DEFAULT 'CLASSIFIED'")
+                db.execSQL("ALTER TABLE items ADD COLUMN classificationEvidence TEXT")
+                db.execSQL("ALTER TABLE items ADD COLUMN classifierVersion TEXT")
+                db.execSQL("ALTER TABLE items ADD COLUMN preservationState TEXT NOT NULL DEFAULT 'DEVICE_REFERENCE'")
+                db.execSQL("ALTER TABLE items ADD COLUMN canonicalUrl TEXT")
+                db.execSQL("ALTER TABLE items ADD COLUMN rawUrl TEXT")
+                db.execSQL("UPDATE items SET category = CASE WHEN category = 'Other' THEN 'Unclassified' ELSE category END, itemType = CASE WHEN category = 'Text' AND (source = 'Clipboard' OR source LIKE 'Selected text%') THEN 'TEXT' ELSE 'FILE' END, fileFamily = CASE WHEN category = 'Text' AND (source = 'Clipboard' OR source LIKE 'Selected text%') THEN NULL WHEN category = 'Other' THEN 'UNCLASSIFIED' ELSE CASE category WHEN 'Images' THEN 'IMAGE' WHEN 'Videos' THEN 'VIDEO' WHEN 'Audio' THEN 'AUDIO' WHEN 'Documents' THEN 'DOCUMENT' WHEN 'Archives' THEN 'ARCHIVE' WHEN 'Code' THEN 'CODE' WHEN 'Text' THEN 'TEXT_FILE' WHEN 'Apps & APKs' THEN 'ANDROID_PACKAGE' ELSE NULL END END, classificationState = CASE WHEN category = 'Other' THEN 'NEEDS_REVIEW' ELSE 'CLASSIFIED' END, classificationEvidence = 'legacy-category:' || category, classifierVersion = 'legacy-v1', preservationState = CASE WHEN isArchived = 1 AND archivedPath IS NOT NULL THEN 'PRIVATE_COPY' WHEN originalUri IS NOT NULL THEN 'DEVICE_REFERENCE' ELSE 'MISSING' END")
+                db.execSQL("CREATE TABLE IF NOT EXISTS capture_events (id TEXT NOT NULL, itemId TEXT, action TEXT NOT NULL, source TEXT NOT NULL, status TEXT NOT NULL, startedAt INTEGER NOT NULL, completedAt INTEGER, inputName TEXT, declaredMimeType TEXT, classificationEvidence TEXT, failureCode TEXT, failureMessage TEXT, PRIMARY KEY(id), FOREIGN KEY(itemId) REFERENCES items(id) ON UPDATE NO ACTION ON DELETE SET NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_capture_events_itemId ON capture_events(itemId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_capture_events_startedAt ON capture_events(startedAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_capture_events_status ON capture_events(status)")
+            }
+        }
+
         @Volatile private var INSTANCE: VaultDatabase? = null
 
         fun get(context: Context): VaultDatabase = INSTANCE ?: synchronized(this) {
@@ -405,7 +466,7 @@ abstract class VaultDatabase : RoomDatabase() {
                 context.applicationContext,
                 VaultDatabase::class.java,
                 "vaultos.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { INSTANCE = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { INSTANCE = it }
         }
     }
 }

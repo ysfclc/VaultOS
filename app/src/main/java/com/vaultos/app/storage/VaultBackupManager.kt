@@ -5,6 +5,7 @@ import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.documentfile.provider.DocumentFile
 import androidx.room.withTransaction
+import com.vaultos.app.data.CaptureEvent
 import com.vaultos.app.data.VaultDatabase
 import com.vaultos.app.data.VaultItem
 import com.vaultos.app.data.UserTag
@@ -60,6 +61,7 @@ object VaultBackupManager {
         val collectionItems = kotlinx.coroutines.runBlocking { dao.allCollectionItemsNow() }
         val savedSearches = kotlinx.coroutines.runBlocking { dao.allSavedSearchesNow() }
         val metadata = kotlinx.coroutines.runBlocking { dao.allMetadataNow() }
+        val captureEvents = kotlinx.coroutines.runBlocking { dao.allCaptureEventsNow() }
         val records = JSONArray()
         // Preserve the complete catalogue, including indexed-only device files. Their
         // original paths are metadata references; only archived payloads are copied.
@@ -87,6 +89,13 @@ object VaultBackupManager {
                 put("modifiedAt", item.modifiedAt); put("isPinned", item.isPinned); put("textContent", item.textContent)
                 put("isTrashed", item.isTrashed); put("trashedAt", item.trashedAt ?: JSONObject.NULL)
                 put("trashOriginalRelativePath", trashOriginalRelative?.let { it } ?: JSONObject.NULL)
+                put("itemType", item.itemType); put("fileFamily", item.fileFamily ?: JSONObject.NULL)
+                put("classificationState", item.classificationState)
+                put("classificationEvidence", item.classificationEvidence ?: JSONObject.NULL)
+                put("classifierVersion", item.classifierVersion ?: JSONObject.NULL)
+                put("preservationState", item.preservationState)
+                put("canonicalUrl", item.canonicalUrl ?: JSONObject.NULL)
+                put("rawUrl", item.rawUrl ?: JSONObject.NULL)
             })
         }
         val tagRecords = JSONArray().apply { userTags.forEach { tag -> put(JSONObject().apply {
@@ -115,6 +124,14 @@ object VaultBackupManager {
             put("packageVersionName", meta.packageVersionName ?: JSONObject.NULL); put("packageVersionCode", meta.packageVersionCode ?: JSONObject.NULL)
             put("extractedAt", meta.extractedAt)
         }) } }
+        val captureEventRecords = JSONArray().apply { captureEvents.forEach { event -> put(JSONObject().apply {
+            put("id", event.id); put("itemId", event.itemId ?: JSONObject.NULL)
+            put("action", event.action); put("source", event.source); put("status", event.status)
+            put("startedAt", event.startedAt); put("completedAt", event.completedAt ?: JSONObject.NULL)
+            put("inputName", event.inputName ?: JSONObject.NULL); put("declaredMimeType", event.declaredMimeType ?: JSONObject.NULL)
+            put("classificationEvidence", event.classificationEvidence ?: JSONObject.NULL)
+            put("failureCode", event.failureCode ?: JSONObject.NULL); put("failureMessage", event.failureMessage ?: JSONObject.NULL)
+        }) } }
         val manifest = JSONObject().apply {
             put("format", "vaultos-backup-v2")
             put("createdAt", System.currentTimeMillis())
@@ -125,6 +142,7 @@ object VaultBackupManager {
             put("collectionItems", collectionItemRecords)
             put("savedSearches", savedSearchRecords)
             put("itemMetadata", metadataRecords)
+            put("captureEvents", captureEventRecords)
         }
         backupFolder.findFile("backup-index.json")?.delete()
         val manifestFile = backupFolder.createFile("application/json", "backup-index.json")
@@ -319,16 +337,51 @@ object VaultBackupManager {
                     val backupRelative = row.optString("relativePath").takeIf { it.isNotBlank() && it != "null" }
                     val preview = row.optString("textContent").takeIf { it.isNotBlank() && it != "null" }
                     val hash = row.optString("sha256").takeIf { it.isNotBlank() && it != "null" }
+                    val rawRestoredCategory = row.optString("category", "Unclassified")
+                    val restoredCategory = if (rawRestoredCategory == "Other") "Unclassified" else rawRestoredCategory
+                    val restoredSource = row.optString("source", "Restored from VaultOS backup")
+                    val restoredItemType = row.optString("itemType").takeIf { it in setOf("FILE", "TEXT", "LINK", "NOTE") }
+                        ?: if (restoredCategory == "Text" && (restoredSource == "Clipboard" || restoredSource.startsWith("Selected text"))) "TEXT" else "FILE"
+                    val restoredFileFamily = if (restoredItemType != "FILE") null else
+                        row.optString("fileFamily").takeIf { it.isNotBlank() && it != "null" }
+                            ?: when (restoredCategory) {
+                                "Images" -> "IMAGE"; "Videos" -> "VIDEO"; "Audio" -> "AUDIO"
+                                "Documents" -> "DOCUMENT"; "Archives" -> "ARCHIVE"; "Code" -> "CODE"
+                                "Text" -> "TEXT_FILE"; "Apps & APKs" -> "ANDROID_PACKAGE"
+                                "Unclassified" -> "UNCLASSIFIED"; else -> null
+                            }
+                    val restoredClassificationState = row.optString("classificationState").takeIf { it.isNotBlank() }
+                        ?: if (restoredCategory == "Other" || restoredCategory == "Unclassified") "NEEDS_REVIEW" else "CLASSIFIED"
+                    val restoredEvidence = row.optString("classificationEvidence").takeIf { it.isNotBlank() && it != "null" }
+                        ?: "legacy-backup-category:$restoredCategory"
+                    val restoredClassifierVersion = row.optString("classifierVersion").takeIf { it.isNotBlank() && it != "null" } ?: "legacy-backup-v1"
+                    val recordedPreservationState = row.optString("preservationState").takeIf { it.isNotBlank() }
+                    val restoredPreservationState = when {
+                        backupRelative != null -> "PRIVATE_COPY"
+                        recordedPreservationState == "METADATA_ONLY" -> "METADATA_ONLY"
+                        recordedPreservationState == "DEVICE_REFERENCE" -> "DEVICE_REFERENCE"
+                        recordedPreservationState == "MISSING" -> "MISSING"
+                        recordedPreservationState == "PENDING" -> "PENDING"
+                        recordedPreservationState == "FAILED" -> "FAILED"
+                        recordedPreservationState == "PRIVATE_COPY" -> "MISSING"
+                        else -> "DEVICE_REFERENCE"
+                    }
+                    val restoredCanonicalUrl = row.optString("canonicalUrl").takeIf { it.isNotBlank() && it != "null" }
+                    val restoredRawUrl = row.optString("rawUrl").takeIf { it.isNotBlank() && it != "null" }
                     if (backupRelative == null) {
                         // Indexed-only records are restored as references, not fake archive
                         // copies. The original path may be unavailable on a replacement phone.
                         val item = VaultItem(
                             id = row.optString("id"), name = row.optString("name"), mimeType = row.optString("mimeType", "application/octet-stream"),
-                            category = row.optString("category", "Other"), source = "Restored index reference",
+                            category = restoredCategory, source = restoredSource,
                             originalUri = originalUri, archivedPath = null, sizeBytes = row.optLong("sizeBytes"), sha256 = hash,
                             createdAt = row.optLong("createdAt", System.currentTimeMillis()), modifiedAt = row.optLong("modifiedAt"),
                             isArchived = false, isPinned = row.optBoolean("isPinned"), textContent = preview,
-                            isTrashed = false
+                            isTrashed = false,
+                            itemType = restoredItemType, fileFamily = restoredFileFamily,
+                            classificationState = restoredClassificationState, classificationEvidence = restoredEvidence,
+                            classifierVersion = restoredClassifierVersion, preservationState = restoredPreservationState,
+                            canonicalUrl = restoredCanonicalUrl, rawUrl = restoredRawUrl
                         )
                         dao.upsert(item)
                         val sourceFile = originalUri?.takeIf { it.startsWith("file:") }?.let { Uri.parse(it).path?.let(::File) }
@@ -351,17 +404,39 @@ object VaultBackupManager {
                     }
                     val item = VaultItem(
                         id = row.optString("id"), name = row.optString("name"), mimeType = row.optString("mimeType", "application/octet-stream"),
-                        category = row.optString("category", "Other"), source = "Restored from VaultOS backup",
+                        category = restoredCategory, source = restoredSource,
                         originalUri = originalUri, archivedPath = file.absolutePath, sizeBytes = file.length(), sha256 = hash,
                         createdAt = row.optLong("createdAt", System.currentTimeMillis()), modifiedAt = file.lastModified(),
                         isArchived = true, isPinned = row.optBoolean("isPinned"), textContent = preview,
                         isTrashed = row.optBoolean("isTrashed"),
                         trashedAt = if (row.isNull("trashedAt")) null else row.optLong("trashedAt"),
-                        trashOriginalPath = trashOriginalPath
+                        trashOriginalPath = trashOriginalPath,
+                        itemType = restoredItemType, fileFamily = restoredFileFamily,
+                        classificationState = restoredClassificationState, classificationEvidence = restoredEvidence,
+                        classifierVersion = restoredClassifierVersion, preservationState = restoredPreservationState,
+                        canonicalUrl = restoredCanonicalUrl, rawUrl = restoredRawUrl
                     )
                     dao.upsert(item)
                     if (item.category == "Text" || item.category == "Code") repository.reindexText(item.id, file)
                     records++
+                }
+
+                val captureEventArray = rootObject.optJSONArray("captureEvents") ?: JSONArray()
+                for (i in 0 until captureEventArray.length()) {
+                    val row = captureEventArray.optJSONObject(i) ?: continue
+                    val referencedItemId = row.optString("itemId").takeIf { it.isNotBlank() && it != "null" }
+                        ?.takeIf { dao.getById(it) != null }
+                    dao.insertCaptureEvent(CaptureEvent(
+                        id = row.optString("id"), itemId = referencedItemId,
+                        action = row.optString("action", "RESTORE"), source = row.optString("source", "Backup"),
+                        status = row.optString("status", "COMPLETED"), startedAt = row.optLong("startedAt"),
+                        completedAt = if (row.isNull("completedAt")) null else row.optLong("completedAt"),
+                        inputName = row.optString("inputName").takeIf { it.isNotBlank() && it != "null" },
+                        declaredMimeType = row.optString("declaredMimeType").takeIf { it.isNotBlank() && it != "null" },
+                        classificationEvidence = row.optString("classificationEvidence").takeIf { it.isNotBlank() && it != "null" },
+                        failureCode = row.optString("failureCode").takeIf { it.isNotBlank() && it != "null" },
+                        failureMessage = row.optString("failureMessage").takeIf { it.isNotBlank() && it != "null" }
+                    ))
                 }
 
                 // v2 restores the user-defined organization layer after item records exist.
