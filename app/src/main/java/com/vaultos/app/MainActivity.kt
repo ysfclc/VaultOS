@@ -171,27 +171,50 @@ class MainActivity : ComponentActivity() {
     private fun handleIncoming(intent: Intent?) {
         if (intent == null) return
         lifecycleScope.launch {
+            var saved = 0
+            var failed = 0
+
+            suspend fun capture(action: suspend () -> Unit) {
+                try {
+                    action()
+                    saved++
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    failed++
+                }
+            }
+
             when (intent.action) {
                 Intent.ACTION_SEND -> {
                     val uri = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
                     else @Suppress("DEPRECATION") (intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri)
-                    if (uri != null) runCatching { repository.importUri(uri, "Shared from ${intent.type ?: "another app"}") }
-                    intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.takeIf { it.isNotBlank() }?.let {
-                        runCatching { repository.saveText(it, "Shared from another app") }
+                    if (uri != null) capture { repository.importUri(uri, "Shared from ${intent.type ?: "another app"}") }
+                    intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.takeIf { it.isNotBlank() }?.let { text ->
+                        capture { repository.saveText(text, "Shared from another app") }
                     }
                 }
                 Intent.ACTION_SEND_MULTIPLE -> {
                     @Suppress("DEPRECATION")
                     val uris = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
-                    uris.distinct().forEach { uri -> runCatching { repository.importUri(uri, "Shared batch") } }
-                    intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.takeIf { it.isNotBlank() }?.let {
-                        runCatching { repository.saveText(it, "Shared with files") }
+                    uris.distinct().forEach { uri -> capture { repository.importUri(uri, "Shared batch") } }
+                    intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.takeIf { it.isNotBlank() }?.let { text ->
+                        capture { repository.saveText(text, "Shared with files") }
                     }
                 }
-                Intent.ACTION_PROCESS_TEXT -> intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()?.let {
-                    runCatching { repository.saveText(it, "Selected text") }
+                Intent.ACTION_PROCESS_TEXT -> intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()?.takeIf { it.isNotBlank() }?.let { text ->
+                    capture { repository.saveText(text, "Selected text") }
                 }
                 else -> Unit
+            }
+
+            if (saved > 0 || failed > 0) {
+                val feedback = when {
+                    failed == 0 -> "Saved ${saved} item(s) to VaultOS"
+                    saved == 0 -> "VaultOS couldn't save the shared content. Try sharing again."
+                    else -> "Saved ${saved} item(s); ${failed} couldn't be saved. Try sharing again for those items."
+                }
+                Toast.makeText(this@MainActivity, feedback, Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -204,7 +227,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Page(val label: String) { Home("Home"), Incoming("Library"), Files("Files"), Collections("Organize"), More("More"), Usb("USB"), Apps("Apps"), Settings("Settings") }
+private enum class Page(val label: String) { Home("Home"), Incoming("Library"), Files("Browse"), Collections("Collections"), More("More"), Usb("USB"), Apps("Apps"), Settings("Settings") }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -214,7 +237,7 @@ private fun VaultApp(activity: MainActivity, repository: VaultRepository, resume
     val trashItems by dao.observeTrash().collectAsState(initial = emptyList())
     val count by dao.count().collectAsState(initial = 0)
     val bytes by dao.archivedBytes().collectAsState(initial = 0L)
-    var page by remember { mutableStateOf(Page.Home) }
+    var page by remember { mutableStateOf(Page.Incoming) }
     var query by remember { mutableStateOf("") }
     var activeSearchQuery by remember { mutableStateOf("") }
     LaunchedEffect(query) { delay(250); activeSearchQuery = query.trim() }
@@ -261,7 +284,7 @@ private fun VaultApp(activity: MainActivity, repository: VaultRepository, resume
             },
             bottomBar = {
                 NavigationBar(containerColor = Color(0xFF11151A)) {
-                    listOf(Page.Home, Page.Incoming, Page.Files, Page.Collections, Page.More).forEach { p ->
+                    listOf(Page.Incoming, Page.Files, Page.Collections, Page.Settings).forEach { p ->
                         val icon = when (p) {
                             Page.Home -> Icons.Default.Home
                             Page.Incoming -> Icons.Default.Inbox
@@ -272,7 +295,7 @@ private fun VaultApp(activity: MainActivity, repository: VaultRepository, resume
                             Page.Usb -> Icons.Default.Usb
                             Page.More -> Icons.Default.MoreHoriz
                         }
-                        val selected = if (p == Page.More) page in setOf(Page.More, Page.Apps, Page.Settings) else page == p
+                        val selected = page == p
                         NavigationBarItem(selected = selected, onClick = { page = p }, icon = { Icon(icon, p.label) }, label = { Text(p.label) })
                     }
                 }
@@ -354,7 +377,7 @@ private fun VaultApp(activity: MainActivity, repository: VaultRepository, resume
                         onUsb = { page = Page.Usb }
                     )
                     Page.Incoming -> ItemList(items, onItem = { showItem = it }, onPin = { item, pinned -> activity.lifecycleScope.launch { repository.setPinned(item, pinned) } })
-                    Page.Files -> FilesPage(activity, repository, items.filter { it.category != "Text" }, trashItems, permissionGranted, onItem = { showItem = it }, onPermission = { openStorageSettings(activity) }, onMessage = { message = it })
+                    Page.Files -> FilesPage(activity, repository, trashItems, permissionGranted, onItem = { showItem = it }, onPermission = { openStorageSettings(activity) }, onMessage = { message = it })
                     Page.Collections -> CollectionsPage(
                         dao = dao,
                         items = items,
@@ -857,20 +880,18 @@ private fun normalizeLibraryLabel(raw: String): Pair<String, String>? {
 }
 
 @Composable private fun FilesPage(
-    activity: MainActivity, repository: VaultRepository, indexed: List<VaultItem>, trashItems: List<VaultItem>,
+    activity: MainActivity, repository: VaultRepository, trashItems: List<VaultItem>,
     permissionGranted: Boolean, onItem: (VaultItem) -> Unit, onPermission: () -> Unit, onMessage: (String) -> Unit
 ) {
-    var mode by remember { mutableStateOf("Library") }
+    var mode by remember { mutableStateOf("Folders") }
     Column(Modifier.fillMaxSize()) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 6.dp)) {
-            FilterChip(selected = mode == "Library", onClick = { mode = "Library" }, label = { Text("Library") }, leadingIcon = { Icon(Icons.Default.Inventory2, null) })
             FilterChip(selected = mode == "Folders", onClick = { mode = "Folders" }, label = { Text("Device folders") }, leadingIcon = { Icon(Icons.Default.FolderOpen, null) })
             FilterChip(selected = mode == "Trash", onClick = { mode = "Trash" }, label = { Text("Recycle Bin") }, leadingIcon = { Icon(Icons.Default.DeleteOutline, null) })
         }
         when (mode) {
-            "Folders" -> FileBrowserPage(activity, repository, permissionGranted, onPermission, onMessage)
             "Trash" -> TrashPage(activity, repository, trashItems, onMessage)
-            else -> ItemList(indexed, onItem = onItem, onPin = { item, pinned -> activity.lifecycleScope.launch { repository.setPinned(item, pinned) } })
+            else -> FileBrowserPage(activity, repository, permissionGranted, onPermission, onMessage)
         }
     }
 }
@@ -1401,6 +1422,7 @@ private fun loadAppCatalogue(activity: MainActivity, archivedItems: List<VaultIt
 @Composable private fun SettingsPage(activity: MainActivity, repository: VaultRepository, permissionGranted: Boolean, backupLauncher: androidx.activity.result.ActivityResultLauncher<Uri?>, onMessage: (String) -> Unit) {
     val prefs = activity.getSharedPreferences(VaultKeyboardService.PREFS, Context.MODE_PRIVATE)
     var autoCapture by remember { mutableStateOf(prefs.getBoolean(VaultKeyboardService.KEY_AUTO_CAPTURE, true)) }
+    var autoArchiveNewFiles by remember { mutableStateOf(prefs.getBoolean(StorageScanWorker.KEY_AUTO_ARCHIVE_NEW_FILES, false)) }
     var keyboardLanguage by remember { mutableStateOf(prefs.getString(VaultKeyboardService.KEY_LANGUAGE, "en") ?: "en") }
     var busy by remember { mutableStateOf(false) }
     val backupTree = prefs.getString("backup_tree", null)
@@ -1585,13 +1607,26 @@ private fun loadAppCatalogue(activity: MainActivity, archivedItems: List<VaultIt
         }
         Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF151A20))) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text("Automatic indexing", fontWeight = FontWeight.SemiBold)
-                Text("Existing shared-storage files are indexed on the first scan. Later discoveries are copied into the private VaultOS archive; original files remain where they are. MediaStore changes trigger scans while the app process is alive, and WorkManager performs periodic catch-up scans.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Device library", fontWeight = FontWeight.SemiBold)
+                Text("VaultOS can index existing files so you can find them without moving the originals. New files are added to the library as references by default; they are not copied into the private archive unless you enable the option below.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("Automatically archive new files", fontWeight = FontWeight.Medium)
+                        Text("When enabled, newly detected files are copied into VaultOS. Off by default.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(
+                        checked = autoArchiveNewFiles,
+                        onCheckedChange = {
+                            autoArchiveNewFiles = it
+                            prefs.edit().putBoolean(StorageScanWorker.KEY_AUTO_ARCHIVE_NEW_FILES, it).apply()
+                        }
+                    )
+                }
                 OutlinedButton(onClick = {
                     val request = OneTimeWorkRequestBuilder<StorageScanWorker>().build()
                     WorkManager.getInstance(activity).enqueueUniqueWork("vaultos-storage-scan-now", ExistingWorkPolicy.REPLACE, request)
-                    onMessage("Storage scan queued")
-                }) { Text("Scan storage now") }
+                    onMessage("Device library scan queued")
+                }) { Text("Scan device library now") }
             }
         }
         Text("VaultOS ${BuildConfig.VERSION_NAME} · Local-first · No account required", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
