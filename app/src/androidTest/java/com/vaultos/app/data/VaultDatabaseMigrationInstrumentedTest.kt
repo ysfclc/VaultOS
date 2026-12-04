@@ -39,12 +39,13 @@ class VaultDatabaseMigrationInstrumentedTest {
                 assertEquals("CLASSIFIED", cursor.getString(3))
                 assertEquals("PRIVATE_COPY", cursor.getString(4))
             }
-            db.query("SELECT itemType, fileFamily, classificationState, preservationState FROM items WHERE id = 'unknown'").use { cursor ->
+            db.query("SELECT category, itemType, fileFamily, classificationState, preservationState FROM items WHERE id = 'unknown'").use { cursor ->
                 check(cursor.moveToFirst())
-                assertEquals("FILE", cursor.getString(0))
-                assertNull(cursor.getString(1))
-                assertEquals("NEEDS_REVIEW", cursor.getString(2))
-                assertEquals("DEVICE_REFERENCE", cursor.getString(3))
+                assertEquals("Unclassified", cursor.getString(0))
+                assertEquals("FILE", cursor.getString(1))
+                assertNull(cursor.getString(2))
+                assertEquals("NEEDS_REVIEW", cursor.getString(3))
+                assertEquals("DEVICE_REFERENCE", cursor.getString(4))
             }
             db.query("SELECT itemType, classificationState FROM items WHERE id = 'text'").use { cursor ->
                 check(cursor.moveToFirst())
