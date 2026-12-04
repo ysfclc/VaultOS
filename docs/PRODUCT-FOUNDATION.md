@@ -50,7 +50,7 @@ No semantic business types such as Offer, Invoice, Lead, Task or Contact are inf
 - A ClipboardEvent is an event/provenance record; it is not a second copy of the content entity.
 - Payload bytes are immutable after capture. Metadata edits do not rewrite payload bytes.
 - Duplicate payloads may share a verified blob by SHA-256, but each capture event and source reference remains independently traceable.
-- Every item has a preservation state: PRIVATE_COPY, DEVICE_REFERENCE, MISSING, PENDING, or FAILED. A URI reference is never presented as a preserved private copy.
+- Every item has a preservation state: PRIVATE_COPY, DEVICE_REFERENCE, METADATA_ONLY, MISSING, PENDING, or FAILED. A URI reference is never presented as a preserved private copy.
 - Every classification stores its evidence: USER_SELECTED, SIGNATURE, MIME, EXTENSION, or UNRESOLVED, plus classifier version and review state.
 
 ### Classification contract
@@ -264,13 +264,17 @@ Current Room database is version 4. The current items.category column is a free-
 
 ## 6. Self-audit and gate status
 
+### Data foundation implementation note
+
+Draft PR #20 adds `rawUrl` and `canonicalUrl` separately for LinkBookmark, and `METADATA_ONLY` as its preservation state. Link records are metadata-only; they do not claim to contain a privately archived file payload. The v4→v5 migration maps legacy `Other` records to `Unclassified / UNCLASSIFIED / NEEDS_REVIEW` and retains their prior category in migration evidence. Text snippets created from the known Clipboard / Selected text sources are migrated as `TEXT`; ambiguous legacy Text records remain file assets rather than being guessed.
+
 ### Gate A — visual and interaction quality
 
 **Not passed yet; no new screen is being presented as accepted.** This document establishes the visual system, component states and IA before pixel implementation. The current app still has multiple independently defined dark themes, hardcoded colors in components, a statistics-first legacy HomePage, and duplicated/fragmented interaction patterns. Those are known redesign targets.
 
 ### Gate B — semantic and data integrity
 
-**Not passed yet; schema and migration are designed but not implemented.** The current "Other" fallback, lack of explicit content discriminator, lack of CaptureEvent audit trail, generic Text storage for shared URLs, and default-on clipboard auto-capture are concrete gaps.
+**Not passed yet.** The data foundation is now being implemented in stacked draft PR #20: schema v5, a v4→v5 migration, explicit item discriminators, capture-event provenance, URL metadata, and opt-in clipboard capture. CI, migration/backup round-trip coverage, signature-based classification, and end-to-end UI flows remain unverified; this is not an accepted or releasable build.
 
 ### Product completeness checklist
 
