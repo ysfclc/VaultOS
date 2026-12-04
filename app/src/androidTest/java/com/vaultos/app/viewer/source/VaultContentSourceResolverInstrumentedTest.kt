@@ -60,7 +60,7 @@ class VaultContentSourceResolverInstrumentedTest {
     @Test
     fun reportsRevokedProviderAccessSeparately() {
         val uri = Uri.parse("content://com.vaultos.app.testcontent/revoked")
-        val source = resolver.resolve(item(originalUri = uri.toString(), preservation = "DEVICE_REFERENCE"))
+        val source = resolver.resolve(item(archivedPath = null, originalUri = uri.toString(), preservation = "DEVICE_REFERENCE"))
         assertTrue(source is ContentSourceResolution.ContentProvider)
         assertTrue(resolver.openInputStream(source) is SourceReadResult.PermissionRevoked)
     }
