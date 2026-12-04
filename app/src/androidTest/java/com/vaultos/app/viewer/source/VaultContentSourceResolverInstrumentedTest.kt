@@ -169,6 +169,15 @@ class VaultContentSourceResolverInstrumentedTest {
             )
         )
         assertTrue(source is ContentSourceResolution.Unsafe)
+
+        val relative = resolver.resolve(
+            item(
+                archivedPath = null,
+                originalUri = "file:relative.txt",
+                preservation = "DEVICE_REFERENCE"
+            )
+        )
+        assertTrue(relative is ContentSourceResolution.Unsafe)
     }
 
 
