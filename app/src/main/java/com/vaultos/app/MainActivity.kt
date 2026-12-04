@@ -451,7 +451,18 @@ private fun VaultApp(activity: MainActivity, repository: VaultRepository, resume
                         Text("${item.category} · ${formatBytes(item.sizeBytes)} · ${if (item.isArchived) "Archived" else "Indexed"}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         Text("Source: ${item.source}", style = MaterialTheme.typography.bodySmall)
                         Text(item.mimeType, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (item.category == "Images" || item.category == "Videos" || item.category == "Audio" || item.name.endsWith(".pdf", true)) ItemPreview(item, 320)
+                        if (item.category == "Images" || item.category == "Videos" || item.category == "Audio" || item.name.endsWith(".pdf", true)) {
+                            ItemPreview(item, 320)
+                            Text(
+                                when (item.category) {
+                                    "Videos", "Audio" -> "Preview only · playback opens in another app"
+                                    "Images" -> "Preview only · full image opens in another app"
+                                    else -> "First-page preview · full document opens in another app"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         if (isText) Text(item.textContent?.take(3000).orEmpty().ifBlank { "Text content is preserved in the original file." }, maxLines = 16, overflow = TextOverflow.Ellipsis)
                         else if (item.category != "Images") Text(item.archivedPath ?: item.originalUri ?: "Indexed item", maxLines = 3, overflow = TextOverflow.Ellipsis)
                         if (isText && item.sizeBytes > 3000) Text("The complete ${item.sizeBytes} byte original is preserved. Copy reads the full file only when requested.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -484,7 +495,16 @@ private fun VaultApp(activity: MainActivity, repository: VaultRepository, resume
                             openItem(activity, item, onMessage = { message = it })
                             showItem = null
                         }
-                    }) { Text(if (isCopying) "Loading…" else if (isText) "Copy full text" else "Open") }
+                    }) {
+                        Text(
+                            when {
+                                isCopying -> "Loading…"
+                                isText -> "Copy full text"
+                                item.category == "Videos" || item.category == "Audio" -> "Play with…"
+                                else -> "Open with…"
+                            }
+                        )
+                    }
                 },
                 dismissButton = {
                     Row {
