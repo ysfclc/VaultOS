@@ -78,8 +78,8 @@ jobs:
           {
             echo "## VaultOS Android validation"
             echo "- JVM unit tests and Android lint only"
-            echo "- An isolated debug-signed preview APK is uploaded under package com.vaultos.app.preview"
-            echo "- Preview APK is side-by-side only; it cannot update the production package"
+            echo "- No APK/AAB artifact is generated or uploaded by the JVM validation job"
+            echo "- Release artifacts remain blocked until product, migration, accessibility, backup and device gates pass"
             echo "- No production release APK is signed, uploaded or published"
             echo "- API 35 instrumentation builds test-only APKs with the generated default debug signer"
             echo "- Release signing is disabled pending verified replacement-key lineage"
