@@ -173,7 +173,8 @@ class VaultContentSourceResolverInstrumentedTest {
 
     @Test
     fun buildsOpenHandoffWithResolvedMimeAndReadGrant() {
-        val payload = File(vaultRoot, "photo.jpg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val managedRoot = File(context.filesDir, "vault").apply { mkdirs() }
+        val payload = File(managedRoot, "phase0-photo.jpg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
         val record = item(archivedPath = payload.absolutePath).copy(name = "photo.jpg", mimeType = "image/jpeg")
         val result = VaultExternalHandoff(context).open(record)
         assertTrue(result is ExternalHandoffResult.Ready)
@@ -186,7 +187,8 @@ class VaultContentSourceResolverInstrumentedTest {
 
     @Test
     fun buildsShareHandoffWithoutReadingOrShorteningText() {
-        val payload = File(vaultRoot, "note.txt").apply { writeText("complete note body") }
+        val managedRoot = File(context.filesDir, "vault").apply { mkdirs() }
+        val payload = File(managedRoot, "phase0-note.txt").apply { writeText("complete note body") }
         val record = item(archivedPath = payload.absolutePath).copy(
             name = "note.txt",
             mimeType = "text/plain",
