@@ -167,9 +167,10 @@ class VaultContentSourceResolver(
         }
         val path = uri.path?.takeIf { it.isNotBlank() }
             ?: return ContentSourceResolution.Missing("The device file URI has no path")
-        val file = runCatching { File(path).canonicalFile }.getOrNull()
+        val rawFile = File(path)
+        if (!rawFile.isAbsolute) return ContentSourceResolution.Unsafe("The device file path is not absolute")
+        val file = runCatching { rawFile.canonicalFile }.getOrNull()
             ?: return ContentSourceResolution.Unsafe("The device file path cannot be resolved")
-        if (!file.isAbsolute) return ContentSourceResolution.Unsafe("The device file path is not absolute")
         if (!file.isFile || !file.canRead()) {
             return ContentSourceResolution.Missing("The device reference is missing or unreadable")
         }
