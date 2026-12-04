@@ -49,7 +49,8 @@ class CaptureEventDaoInstrumentedTest {
         )
         dao.finishCaptureEvent(
             id = "capture-1", itemId = "review-item", status = "COMPLETED",
-            completedAt = 150, evidence = "extension=bin;mime=application/octet-stream;decision=no-reliable-evidence",
+            completedAt = 150, inputName = "unknown.bin", declaredMimeType = "application/octet-stream",
+            evidence = "extension=bin;mime=application/octet-stream;decision=no-reliable-evidence",
             failureCode = null, failureMessage = null
         )
 
