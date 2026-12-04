@@ -176,7 +176,7 @@ class VaultRepository(private val context: Context) {
                     isArchived = false, textContent = canonical,
                     itemType = "LINK", fileFamily = null, classificationState = "USER_CONFIRMED",
                     classificationEvidence = "explicit:user-save-link", classifierVersion = FileClassifier.VERSION,
-                    preservationState = "METADATA_ONLY", canonicalUrl = canonical
+                    preservationState = "METADATA_ONLY", canonicalUrl = canonical, rawUrl = url
                 )
                 dao.upsert(item)
                 item
