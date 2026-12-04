@@ -184,6 +184,30 @@ Explicit choices: Import file(s), Save text, Save link, New note. USB import is 
 - Success: classification evidence becomes USER_SELECTED and item leaves the queue.
 - Empty: state that everything is classified; do not show an empty dashboard card.
 
+### Open, view and play — goal: consume preserved content without leaving VaultOS by default
+
+Capture and preservation are not the same capability as opening. A file can be safely stored and correctly classified while still lacking an in-app viewer. The current candidate implementation has a detail dialog with limited static previews; its generic **Open** action sends an Android `ACTION_VIEW` intent to another application. That is not an in-app viewer.
+
+The intended behavior is type-aware and explicit:
+
+| Content / format | Default VaultOS behavior | External fallback |
+|---|---|---|
+| Images | Full-screen viewer; fit/actual-size, pinch zoom, pan, rotate where safe, swipe between nearby images; apply EXIF orientation | Open with another image app |
+| Video | In-app playback with play/pause, seek, duration, volume and rotation; recover gracefully when the device lacks a decoder | Open with an installed video player |
+| Audio | In-app playback controls, seek, track metadata and embedded artwork; background playback is a separate, deliberate scope | Open with an installed audio player |
+| PDF | Multi-page viewer with page navigation, zoom and text search where available | Open with a PDF app |
+| Plain text / code | Full-content reader with search, select/copy, encoding and large-file safeguards | Open with an editor |
+| Office documents / ebooks | Show reliable metadata and an honest preview state; do not pretend a thumbnail is the complete document | Open with a compatible document reader |
+| Archives | Inspect entries and offer safe, bounded extraction; never execute archive contents | Open with an archive manager |
+| APK / Android packages | Show package identity, version and components; offer an explicit install flow with Android confirmation | Android package installer |
+| Unknown / unsupported | Preserve and show metadata, size, hash, classification evidence and Review state | Open with another app, share or export |
+
+A static thumbnail is not a viewer: video keyframes are not playback, audio artwork is not audio playback, and a PDF first-page render is not a document reader. Every viewer must have loading, unsupported-format, corrupt-file, missing-payload and decoder-error states. Keep an **Open with…** escape hatch where Android can handle the file, but do not make an external app a hidden prerequisite for basic image, video, audio or PDF consumption.
+
+Opening is gated by preservation state and content verification. Resolve only a regular file inside the private vault or a still-authorized source URI; verify private-copy length/hash before claiming integrity; never treat a stale URI as an archived copy. Viewer rendering must be bounded and lifecycle-aware: do not decode full-resolution images or whole videos into memory, and release media/PDF resources when the viewer closes.
+
+**Current implementation gap recorded during audit:** the detail UI shows a small image bitmap, one video frame, optional embedded audio artwork and the first PDF page. The Open action delegates through `ACTION_VIEW`; there is no in-app video/audio player or full-screen image/PDF viewer yet.
+
 ### Item detail — goal: understand, open, share, organize or recover one item
 
 - Ready: exact content/preview where safe; type; source; captured time; preservation state; size/hash when relevant; tags/collections.
