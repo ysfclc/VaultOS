@@ -32,7 +32,7 @@ class VaultRepository(private val context: Context) {
         action = if (suppliedText != null) "SAVE_TEXT" else "IMPORT_FILE",
         source = source,
         inputName = suppliedName,
-        declaredMimeType = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+        declaredMimeType = null
     ) { importUriInternal(uri, source, suppliedName, suppliedText) }
 
     private suspend fun importUriInternal(
