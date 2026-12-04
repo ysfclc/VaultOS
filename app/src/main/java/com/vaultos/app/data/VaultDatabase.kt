@@ -355,6 +355,9 @@ interface VaultDao {
     @Query("SELECT * FROM capture_events ORDER BY startedAt DESC")
     fun observeCaptureEvents(): Flow<List<CaptureEvent>>
 
+    @Query("SELECT * FROM capture_events ORDER BY startedAt DESC")
+    suspend fun allCaptureEventsNow(): List<CaptureEvent>
+
     @Query("SELECT * FROM items WHERE isTrashed = 0 AND classificationState = 'NEEDS_REVIEW' ORDER BY createdAt DESC")
     fun observeReviewQueue(): Flow<List<VaultItem>>
 
@@ -392,7 +395,7 @@ interface VaultDao {
     suspend fun latestTextItem(): VaultItem?
 }
 
-@Database(entities = [VaultItem::class, SearchChunk::class, UserTag::class, ItemTagCrossRef::class, UserCollection::class, CollectionItemCrossRef::class, SavedSearch::class, ItemMetadata::class, ClipboardHistoryEntry::class], version = 5, exportSchema = false)
+@Database(entities = [VaultItem::class, SearchChunk::class, UserTag::class, ItemTagCrossRef::class, UserCollection::class, CollectionItemCrossRef::class, SavedSearch::class, ItemMetadata::class, ClipboardHistoryEntry::class, CaptureEvent::class], version = 5, exportSchema = false)
 abstract class VaultDatabase : RoomDatabase() {
     abstract fun dao(): VaultDao
 
