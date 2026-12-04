@@ -336,7 +336,8 @@ object VaultBackupManager {
                     val backupRelative = row.optString("relativePath").takeIf { it.isNotBlank() && it != "null" }
                     val preview = row.optString("textContent").takeIf { it.isNotBlank() && it != "null" }
                     val hash = row.optString("sha256").takeIf { it.isNotBlank() && it != "null" }
-                    val restoredCategory = row.optString("category", "Unclassified")
+                    val rawRestoredCategory = row.optString("category", "Unclassified")
+                    val restoredCategory = if (rawRestoredCategory == "Other") "Unclassified" else rawRestoredCategory
                     val restoredSource = row.optString("source", "Restored from VaultOS backup")
                     val restoredItemType = row.optString("itemType").takeIf { it in setOf("FILE", "TEXT", "LINK", "NOTE") }
                         ?: if (restoredCategory == "Text" && (restoredSource == "Clipboard" || restoredSource.startsWith("Selected text"))) "TEXT" else "FILE"
