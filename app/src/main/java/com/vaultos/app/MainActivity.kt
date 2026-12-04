@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -61,6 +62,9 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.vaultos.app.viewer.source.ContentSourceResolution
+import com.vaultos.app.viewer.source.ExternalUriResult
+import com.vaultos.app.viewer.source.VaultContentSourceResolver
 import com.vaultos.app.util.FileMimeTypeResolver
 import com.vaultos.app.data.VaultDatabase
 import com.vaultos.app.data.VaultItem
@@ -1322,22 +1326,24 @@ private fun FileBrowserPage(activity: MainActivity, repository: VaultRepository,
 
 @Composable
 private fun ItemPreview(item: VaultItem, maxHeight: Int) {
-    val path = item.archivedPath ?: item.originalUri?.let { runCatching { Uri.parse(it).path }.getOrNull() }
-    var bitmap by remember(path) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(path) {
+    val context = LocalContext.current
+    val sourceKey = "${item.id}:${item.archivedPath}:${item.originalUri}:${item.modifiedAt}"
+    var bitmap by remember(sourceKey) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(sourceKey) {
         bitmap = null
-        if (!path.isNullOrBlank()) bitmap = withContext(Dispatchers.IO) { decodeVaultThumbnail(File(path), 640) }
+        bitmap = withContext(Dispatchers.IO) { decodeVaultThumbnail(context, item, 640) }
     }
     if (bitmap != null) Image(bitmap!!.asImageBitmap(), contentDescription = item.name, modifier = Modifier.fillMaxWidth().heightIn(max = maxHeight.dp), contentScale = ContentScale.Fit)
 }
 
 @Composable
 private fun FileThumbnail(item: VaultItem) {
-    val path = item.archivedPath ?: item.originalUri?.let { runCatching { Uri.parse(it).path }.getOrNull() }
-    var bitmap by remember(path) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(path) {
+    val context = LocalContext.current
+    val sourceKey = "${item.id}:${item.archivedPath}:${item.originalUri}:${item.modifiedAt}"
+    var bitmap by remember(sourceKey) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(sourceKey) {
         bitmap = null
-        if (!path.isNullOrBlank()) bitmap = withContext(Dispatchers.IO) { decodeVaultThumbnail(File(path), 192) }
+        bitmap = withContext(Dispatchers.IO) { decodeVaultThumbnail(context, item, 192) }
     }
     if (bitmap != null) {
         Image(bitmap!!.asImageBitmap(), contentDescription = item.name, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -1360,6 +1366,21 @@ private val thumbnailCache = object : LruCache<String, Bitmap>((Runtime.getRunti
     override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
 }
 
+private fun decodeVaultThumbnail(context: Context, item: VaultItem, maxDimension: Int): Bitmap? {
+    val resolver = VaultContentSourceResolver(context)
+    return when (val source = resolver.resolve(item)) {
+        is ContentSourceResolution.PrivateCopy -> decodeVaultThumbnail(source.file, maxDimension)
+        is ContentSourceResolution.DeviceFile -> decodeVaultThumbnail(source.file, maxDimension)
+        is ContentSourceResolution.ContentProvider -> {
+            val key = "${item.id}:${source.uri}:${item.sizeBytes}:${item.modifiedAt}:$maxDimension"
+            thumbnailCache.get(key) ?: runCatching {
+                decodeContentThumbnail(context, source.uri, item.name, item.mimeType, maxDimension)
+            }.getOrNull()?.also { thumbnailCache.put(key, it) }
+        }
+        else -> null
+    }
+}
+
 private fun decodeVaultThumbnail(file: File, maxDimension: Int): Bitmap? {
     if (!file.isFile || !file.canRead()) return null
     val key = "${file.absolutePath}:${file.length()}:${file.lastModified()}:$maxDimension"
@@ -1376,6 +1397,62 @@ private fun decodeVaultThumbnail(file: File, maxDimension: Int): Bitmap? {
     return decoded
 }
 
+private fun decodeContentThumbnail(context: Context, uri: Uri, name: String, mimeType: String, maxDimension: Int): Bitmap? {
+    val mime = FileMimeTypeResolver.resolve(name, mimeType)
+    return when {
+        mime == "application/pdf" -> {
+            val descriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: return null
+            descriptor.use { decodePdfFirstPage(it, maxDimension) }
+        }
+        mime.startsWith("video/") -> {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, uri)
+                retriever.getFrameAtTime(1_000_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            } finally {
+                retriever.release()
+            }
+        }
+        mime.startsWith("audio/") -> {
+            val retriever = MediaMetadataRetriever()
+            val bytes = try {
+                retriever.setDataSource(context, uri)
+                retriever.embeddedPicture
+            } finally {
+                retriever.release()
+            } ?: return null
+            decodeSampledImage(bytes, maxDimension)
+        }
+        else -> decodeSampledImage(context, uri, maxDimension)
+    }
+}
+
+private fun decodeSampledImage(context: Context, uri: Uri, maxDimension: Int): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (bounds.outWidth / sample > maxDimension * 2 || bounds.outHeight / sample > maxDimension * 2) sample *= 2
+    return context.contentResolver.openInputStream(uri)?.use {
+        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.RGB_565
+        })
+    }
+}
+
+private fun decodeSampledImage(bytes: ByteArray, maxDimension: Int): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (bounds.outWidth / sample > maxDimension * 2 || bounds.outHeight / sample > maxDimension * 2) sample *= 2
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
+        inSampleSize = sample
+        inPreferredConfig = Bitmap.Config.RGB_565
+    })
+}
+
 private fun decodeSampledImage(file: File, maxDimension: Int): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.absolutePath, bounds)
@@ -1388,8 +1465,10 @@ private fun decodeSampledImage(file: File, maxDimension: Int): Bitmap? {
     })
 }
 
-private fun decodePdfFirstPage(file: File, maxDimension: Int): Bitmap? {
-    val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+private fun decodePdfFirstPage(file: File, maxDimension: Int): Bitmap? =
+    ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { decodePdfFirstPage(it, maxDimension) }
+
+private fun decodePdfFirstPage(descriptor: ParcelFileDescriptor, maxDimension: Int): Bitmap? {
     return PdfRenderer(descriptor).use { renderer ->
         if (renderer.pageCount == 0) return null
         val page = renderer.openPage(0)
@@ -1862,39 +1941,39 @@ private fun captureClipboard(activity: Context, repository: VaultRepository, onM
 }
 
 private fun openItem(context: Context, item: VaultItem, onMessage: (String) -> Unit) {
-    val uri = when {
-        !item.archivedPath.isNullOrBlank() -> runCatching { FileProvider.getUriForFile(context, "${context.packageName}.files", File(item.archivedPath)) }.getOrNull()
-        !item.originalUri.isNullOrBlank() && item.originalUri.startsWith("content:") -> Uri.parse(item.originalUri)
-        !item.originalUri.isNullOrBlank() && item.originalUri.startsWith("file:") -> runCatching { FileProvider.getUriForFile(context, "${context.packageName}.files", File(Uri.parse(item.originalUri).path ?: "")) }.getOrNull()
-        else -> null
+    val sourceResolver = VaultContentSourceResolver(context)
+    val source = sourceResolver.resolve(item)
+    val uri = when (val result = sourceResolver.externalUri(source)) {
+        is ExternalUriResult.Ready -> result.uri
+        is ExternalUriResult.Unavailable -> {
+            onMessage(result.reason)
+            return
+        }
     }
-    if (uri == null) { onMessage("Original file is no longer available"); return }
     val mimeType = FileMimeTypeResolver.resolve(item.name, item.mimeType, item.itemType == "TEXT")
     val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mimeType).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     runCatching { context.startActivity(Intent.createChooser(intent, "Open with")) }
-        .onFailure { onMessage("No compatible app found to open this file") }
+        .onFailure { onMessage("No compatible app found or source permission is no longer available") }
 }
 
 private fun shareItem(context: Context, item: VaultItem, onMessage: (String) -> Unit) {
-    if (item.category == "Text" || item.category == "Code") {
-        val path = item.archivedPath?.let(::File) ?: item.originalUri?.takeIf { it.startsWith("file:") }?.let { Uri.parse(it).path?.let(::File) }
-        val text = path?.takeIf { it.isFile }?.let { runCatching { it.readText(Charsets.UTF_8) }.getOrNull() }
-        if (text != null) {
-            val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-            context.startActivity(Intent.createChooser(intent, "Share text")); return
+    val sourceResolver = VaultContentSourceResolver(context)
+    val source = sourceResolver.resolve(item)
+    val uri = when (val result = sourceResolver.externalUri(source)) {
+        is ExternalUriResult.Ready -> result.uri
+        is ExternalUriResult.Unavailable -> {
+            onMessage(result.reason)
+            return
         }
-        onMessage("Complete text is unavailable; VaultOS will not share a shortened preview")
-        return
     }
-    val uri = when {
-        !item.archivedPath.isNullOrBlank() -> runCatching { FileProvider.getUriForFile(context, "${context.packageName}.files", File(item.archivedPath)) }.getOrNull()
-        !item.originalUri.isNullOrBlank() && item.originalUri.startsWith("content:") -> Uri.parse(item.originalUri)
-        else -> null
-    }
-    if (uri == null) { onMessage("File is not available to share"); return }
-    val mimeType = FileMimeTypeResolver.resolve(item.name, item.mimeType, item.itemType == "TEXT")
-    val intent = Intent(Intent.ACTION_SEND).setType(mimeType).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    context.startActivity(Intent.createChooser(intent, "Share file"))
+    val isText = item.itemType == "TEXT" || item.itemType == "NOTE"
+    val mimeType = if (isText) "text/plain" else FileMimeTypeResolver.resolve(item.name, item.mimeType)
+    val intent = Intent(Intent.ACTION_SEND)
+        .setType(mimeType)
+        .putExtra(Intent.EXTRA_STREAM, uri)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    runCatching { context.startActivity(Intent.createChooser(intent, if (isText) "Share text" else "Share file")) }
+        .onFailure { onMessage("Could not share this item or its source permission is no longer available") }
 }
 
 private fun shareDeviceFile(activity: Context, file: File, onMessage: (String) -> Unit) {
