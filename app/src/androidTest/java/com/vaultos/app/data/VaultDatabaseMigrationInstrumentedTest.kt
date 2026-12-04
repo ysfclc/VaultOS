@@ -43,7 +43,7 @@ class VaultDatabaseMigrationInstrumentedTest {
                 check(cursor.moveToFirst())
                 assertEquals("Unclassified", cursor.getString(0))
                 assertEquals("FILE", cursor.getString(1))
-                assertNull(cursor.getString(2))
+                assertEquals("UNCLASSIFIED", cursor.getString(2))
                 assertEquals("NEEDS_REVIEW", cursor.getString(3))
                 assertEquals("DEVICE_REFERENCE", cursor.getString(4))
             }
