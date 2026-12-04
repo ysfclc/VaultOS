@@ -203,6 +203,21 @@ class VaultContentSourceResolverInstrumentedTest {
         assertTrue(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
     }
 
+
+    @Test
+    fun sharesCodeFilesAsTextEvenWhenExtensionHasNoMimeMapping() {
+        val managedRoot = File(context.filesDir, "vault").apply { mkdirs() }
+        val payload = File(managedRoot, "phase0-source.kt").apply { writeText("fun main() {}") }
+        val record = item(archivedPath = payload.absolutePath).copy(
+            name = "source.kt",
+            mimeType = "application/octet-stream",
+            fileFamily = "CODE"
+        )
+        val result = VaultExternalHandoff(context).share(record)
+        assertTrue(result is ExternalHandoffResult.Ready)
+        assertEquals("text/plain", (result as ExternalHandoffResult.Ready).intent.type)
+    }
+
     @Test
     fun refusesExternalHandoffForUnsafePrivatePath() {
         val outside = File(context.cacheDir, "not-in-vault.bin").apply { writeText("outside") }
