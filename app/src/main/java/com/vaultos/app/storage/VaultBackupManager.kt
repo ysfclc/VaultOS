@@ -355,8 +355,17 @@ object VaultBackupManager {
                     val restoredEvidence = row.optString("classificationEvidence").takeIf { it.isNotBlank() && it != "null" }
                         ?: "legacy-backup-category:$restoredCategory"
                     val restoredClassifierVersion = row.optString("classifierVersion").takeIf { it.isNotBlank() && it != "null" } ?: "legacy-backup-v1"
-                    val restoredPreservationState = row.optString("preservationState").takeIf { it.isNotBlank() }
-                        ?: if (backupRelative != null) "PRIVATE_COPY" else "DEVICE_REFERENCE"
+                    val recordedPreservationState = row.optString("preservationState").takeIf { it.isNotBlank() }
+                    val restoredPreservationState = when {
+                        backupRelative != null -> "PRIVATE_COPY"
+                        recordedPreservationState == "METADATA_ONLY" -> "METADATA_ONLY"
+                        recordedPreservationState == "DEVICE_REFERENCE" -> "DEVICE_REFERENCE"
+                        recordedPreservationState == "MISSING" -> "MISSING"
+                        recordedPreservationState == "PENDING" -> "PENDING"
+                        recordedPreservationState == "FAILED" -> "FAILED"
+                        recordedPreservationState == "PRIVATE_COPY" -> "MISSING"
+                        else -> "DEVICE_REFERENCE"
+                    }
                     val restoredCanonicalUrl = row.optString("canonicalUrl").takeIf { it.isNotBlank() && it != "null" }
                     val restoredRawUrl = row.optString("rawUrl").takeIf { it.isNotBlank() && it != "null" }
                     if (backupRelative == null) {
