@@ -438,7 +438,7 @@ abstract class VaultDatabase : RoomDatabase() {
             }
         }
 
-        private val MIGRATION_4_5 = object : Migration(4, 5) {
+        internal val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE items ADD COLUMN itemType TEXT NOT NULL DEFAULT 'FILE'")
                 db.execSQL("ALTER TABLE items ADD COLUMN fileFamily TEXT")
