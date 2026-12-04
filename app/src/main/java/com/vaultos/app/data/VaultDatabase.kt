@@ -353,8 +353,8 @@ interface VaultDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCaptureEvent(event: CaptureEvent)
 
-    @Query("UPDATE capture_events SET itemId = :itemId, status = :status, completedAt = :completedAt, classificationEvidence = :evidence, failureCode = :failureCode, failureMessage = :failureMessage WHERE id = :id")
-    suspend fun finishCaptureEvent(id: String, itemId: String?, status: String, completedAt: Long, evidence: String?, failureCode: String?, failureMessage: String?)
+    @Query("UPDATE capture_events SET itemId = :itemId, status = :status, completedAt = :completedAt, inputName = COALESCE(:inputName, inputName), declaredMimeType = COALESCE(:declaredMimeType, declaredMimeType), classificationEvidence = :evidence, failureCode = :failureCode, failureMessage = :failureMessage WHERE id = :id")
+    suspend fun finishCaptureEvent(id: String, itemId: String?, status: String, completedAt: Long, inputName: String?, declaredMimeType: String?, evidence: String?, failureCode: String?, failureMessage: String?)
 
     @Query("SELECT * FROM capture_events ORDER BY startedAt DESC")
     fun observeCaptureEvents(): Flow<List<CaptureEvent>>
