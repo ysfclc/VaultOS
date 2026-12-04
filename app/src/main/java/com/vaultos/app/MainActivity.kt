@@ -1347,8 +1347,8 @@ private fun decodeVaultThumbnail(file: File, maxDimension: Int): Bitmap? {
     val decoded = runCatching {
         when (file.extension.lowercase()) {
             "pdf" -> decodePdfFirstPage(file, maxDimension)
-            "mp4", "m4v", "mov", "3gp", "mkv", "webm" -> decodeVideoFrame(file)
-            "mp3", "m4a", "aac", "flac", "ogg", "wav" -> decodeAudioArtwork(file, maxDimension)
+            "mp4", "m4v", "mov", "3gp", "mkv", "webm", "avi", "mpeg", "mpg" -> decodeVideoFrame(file)
+            "mp3", "m4a", "aac", "flac", "ogg", "wav", "opus", "wma" -> decodeAudioArtwork(file, maxDimension)
             else -> decodeSampledImage(file, maxDimension)
         }
     }.getOrNull()
