@@ -2,6 +2,7 @@ package com.vaultos.app.viewer.source
 
 import android.content.Context
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import androidx.test.core.app.ApplicationProvider
 import com.vaultos.app.data.VaultItem
 import org.junit.Assert.assertEquals
@@ -27,7 +28,7 @@ class VaultContentSourceResolverInstrumentedTest {
             mkdirs()
         }
         resolver = VaultContentSourceResolver(context, vaultRoot)
-     }
+    }
 
     @Test
     fun opensAuthorizedContentUriThroughContentResolver() {
@@ -38,6 +39,19 @@ class VaultContentSourceResolverInstrumentedTest {
         val opened = resolver.openInputStream(source)
         assertTrue(opened is SourceReadResult.Opened)
         val value = (opened as SourceReadResult.Opened).stream.bufferedReader().use { it.readText() }
+        assertEquals("VaultOS provider fixture", value)
+    }
+
+
+    @Test
+    fun opensSeekableContentProviderDescriptorForDocumentRenderers() {
+        val uri = Uri.parse("content://com.vaultos.app.testcontent/readable")
+        val source = resolver.resolve(item(archivedPath = null, originalUri = uri.toString(), preservation = "DEVICE_REFERENCE"))
+        val opened = resolver.openFileDescriptor(source)
+        assertTrue(opened is SourceDescriptorResult.Opened)
+        val value = ParcelFileDescriptor.AutoCloseInputStream((opened as SourceDescriptorResult.Opened).descriptor)
+            .bufferedReader()
+            .use { it.readText() }
         assertEquals("VaultOS provider fixture", value)
     }
 
