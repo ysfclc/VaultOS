@@ -182,29 +182,30 @@ jobs:
           emulator-boot-timeout: 900
           disable-animations: true
           script: |
-            bash -c '
-              set -uo pipefail
-              log_file="$(mktemp)"
-              for attempt in 1 2 3; do
-                echo "Instrumentation attempt ${attempt}/3"
-                gradle --no-daemon connectedDebugAndroidTest 2>&1 | tee "$log_file"
-                gradle_status=${PIPESTATUS[0]}
-                if [[ "$gradle_status" -eq 0 ]]; then
-                  rm -f "$log_file"
-                  exit 0
-                fi
-                if [[ "$attempt" -lt 3 ]] && grep -Eqi "status code 429|Too Many Requests" "$log_file"; then
-                  delay=$((attempt * 20))
-                  echo "Maven Central rate-limited dependency resolution (HTTP 429); retrying in ${delay}s."
-                  sleep "$delay"
-                  continue
-                fi
+            log_file="$(mktemp)"
+            attempt=1
+            while [ "$attempt" -le 3 ]; do
+              echo "Instrumentation attempt $attempt/3"
+              if gradle --no-daemon connectedDebugAndroidTest >"$log_file" 2>&1; then
+                cat "$log_file"
                 rm -f "$log_file"
-                exit "$gradle_status"
-              done
+                exit 0
+              else
+                gradle_status=$?
+              fi
+              cat "$log_file"
+              if [ "$attempt" -lt 3 ] && grep -Eqi "status code 429|Too Many Requests" "$log_file"; then
+                delay=$((attempt * 20))
+                echo "Maven Central rate-limited dependency resolution (HTTP 429); retrying in ${delay}s."
+                sleep "$delay"
+                attempt=$((attempt + 1))
+                continue
+              fi
               rm -f "$log_file"
-              exit 1
-            '
+              exit "$gradle_status"
+            done
+            rm -f "$log_file"
+            exit 1
 
       - name: Capture Android emulator boot diagnostics
         if: always()
