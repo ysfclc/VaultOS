@@ -459,7 +459,7 @@ private fun VaultApp(activity: MainActivity, repository: VaultRepository, resume
             val viewerSource = remember(item.id, item.archivedPath, item.originalUri, item.preservationState) {
                 VaultContentSourceResolver(activity).resolve(item)
             }
-            val viewerLaunch = remember(item.id, viewerRoute, viewerSource) {
+            val viewerLaunch = remember(item, viewerRoute, viewerSource) {
                 ViewerLaunchResolver.resolve(item, viewerSource)
             }
             val isText = item.itemType.equals("TEXT", ignoreCase = true) ||
