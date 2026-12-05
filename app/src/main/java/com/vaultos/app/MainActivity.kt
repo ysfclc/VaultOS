@@ -532,7 +532,8 @@ private fun VaultApp(activity: MainActivity, repository: VaultRepository, resume
                             when {
                                 isCopying -> "Loading…"
                                 isText -> "Copy full text"
-                                viewerRoute == ViewerRoute.VIDEO || viewerRoute == ViewerRoute.AUDIO -> "Play with…"
+                                viewerLaunch is ViewerLaunchResult.Ready &&
+                                    (viewerRoute == ViewerRoute.VIDEO || viewerRoute == ViewerRoute.AUDIO) -> "Play with…"
                                 else -> "Open with…"
                             }
                         )
