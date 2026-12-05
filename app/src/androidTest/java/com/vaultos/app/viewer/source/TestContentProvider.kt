@@ -38,11 +38,7 @@ class TestContentProvider : ContentProvider() {
         if (uri.lastPathSegment == "revoked") throw SecurityException("Test provider access revoked")
         if (uri.lastPathSegment == "pipe") {
             val pipe = ParcelFileDescriptor.createPipe()
-            Thread {
-                ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]).use { output ->
-                    output.write("VaultOS provider fixture".toByteArray(Charsets.UTF_8))
-                }
-            }.start()
+            pipe[1].close()
             return pipe[0]
         }
         if (uri.lastPathSegment != "readable") throw FileNotFoundException("Unknown test content")
