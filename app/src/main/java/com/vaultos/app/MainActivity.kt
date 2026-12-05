@@ -69,6 +69,11 @@ import com.vaultos.app.viewer.source.SourceDescriptorResult
 import com.vaultos.app.viewer.source.SourceReadResult
 import com.vaultos.app.viewer.source.VaultContentSourceResolver
 import com.vaultos.app.viewer.source.VaultExternalHandoff
+import com.vaultos.app.viewer.ViewerLaunchResolver
+import com.vaultos.app.viewer.ViewerLaunchResult
+import com.vaultos.app.viewer.ViewerRoute
+import com.vaultos.app.viewer.ViewerRouteResolver
+import com.vaultos.app.viewer.statusLabel
 import com.vaultos.app.util.FileMimeTypeResolver
 import com.vaultos.app.data.VaultDatabase
 import com.vaultos.app.data.VaultItem
@@ -446,7 +451,21 @@ private fun VaultApp(activity: MainActivity, repository: VaultRepository, resume
         }
 
         showItem?.let { item ->
-            val isText = item.category == "Text" || item.category == "Code"
+            val viewerRoute = remember(
+                item.id, item.name, item.mimeType, item.itemType, item.fileFamily,
+                item.classificationState, item.preservationState, item.archivedPath,
+                item.originalUri, item.canonicalUrl
+            ) { ViewerRouteResolver.resolve(item) }
+            val viewerSource = remember(item.id, item.archivedPath, item.originalUri, item.preservationState) {
+                VaultContentSourceResolver(activity).resolve(item)
+            }
+            val viewerLaunch = remember(item.id, viewerRoute, viewerSource) {
+                ViewerLaunchResolver.resolve(item, viewerSource)
+            }
+            val isText = item.itemType.equals("TEXT", ignoreCase = true) ||
+                item.itemType.equals("NOTE", ignoreCase = true) ||
+                item.fileFamily.equals("CODE", ignoreCase = true) ||
+                item.fileFamily.equals("TEXT_FILE", ignoreCase = true)
             var isCopying by remember(item.id) { mutableStateOf(false) }
             AlertDialog(
                 onDismissRequest = { if (!isCopying) showItem = null },
@@ -458,21 +477,26 @@ private fun VaultApp(activity: MainActivity, repository: VaultRepository, resume
                     ) {
                         Text("${item.category} · ${formatBytes(item.sizeBytes)} · ${if (item.isArchived) "Archived" else "Indexed"}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         Text("Source: ${item.source}", style = MaterialTheme.typography.bodySmall)
+                        Text(viewerLaunch.statusLabel(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(item.mimeType, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (item.category == "Images" || item.category == "Videos" || item.category == "Audio" || item.name.endsWith(".pdf", true)) {
+                        if (viewerLaunch is ViewerLaunchResult.Ready &&
+                            (viewerRoute == ViewerRoute.IMAGE || viewerRoute == ViewerRoute.VIDEO ||
+                                viewerRoute == ViewerRoute.AUDIO || viewerRoute == ViewerRoute.PDF)
+                        ) {
                             ItemPreview(item, 320)
                             Text(
-                                when (item.category) {
-                                    "Videos", "Audio" -> "Preview only · playback opens in another app"
-                                    "Images" -> "Preview only · full image opens in another app"
-                                    else -> "First-page preview · full document opens in another app"
+                                when (viewerRoute) {
+                                    ViewerRoute.VIDEO, ViewerRoute.AUDIO -> "Preview only · playback opens in another app"
+                                    ViewerRoute.IMAGE -> "Preview only · full image opens in another app"
+                                    ViewerRoute.PDF -> "First-page preview · full document opens in another app"
+                                    else -> "Limited preview"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         if (isText) Text(item.textContent?.take(3000).orEmpty().ifBlank { "Text content is preserved in the original file." }, maxLines = 16, overflow = TextOverflow.Ellipsis)
-                        else if (item.category != "Images") Text(item.archivedPath ?: item.originalUri ?: "Indexed item", maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        else if (viewerRoute != ViewerRoute.IMAGE) Text(item.archivedPath ?: item.originalUri ?: "Indexed item", maxLines = 3, overflow = TextOverflow.Ellipsis)
                         if (isText && item.sizeBytes > 3000) Text("The complete ${item.sizeBytes} byte original is preserved. Copy reads the full file only when requested.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         HorizontalDivider(color = Color(0xFF303943))
                         ItemOrganizerSection(dao, item, uiScope)
@@ -508,7 +532,7 @@ private fun VaultApp(activity: MainActivity, repository: VaultRepository, resume
                             when {
                                 isCopying -> "Loading…"
                                 isText -> "Copy full text"
-                                item.category == "Videos" || item.category == "Audio" -> "Play with…"
+                                viewerRoute == ViewerRoute.VIDEO || viewerRoute == ViewerRoute.AUDIO -> "Play with…"
                                 else -> "Open with…"
                             }
                         )
@@ -728,14 +752,13 @@ private fun LibraryPage(
 
 @Composable
 private fun ItemRow(item: VaultItem, onClick: () -> Unit, onPin: (() -> Unit)? = null) {
-    val icon = when (item.category) {
-        "Images" -> Icons.Default.Image
-        "Videos" -> Icons.Default.Movie
-        "Apps & APKs" -> Icons.Default.Android
-        "Text" -> Icons.Default.Notes
-        "Code" -> Icons.Default.Code
-        "Archives" -> Icons.Default.FolderZip
-        "Audio" -> Icons.Default.AudioFile
+    val icon = when (ViewerRouteResolver.resolve(item)) {
+        ViewerRoute.IMAGE -> Icons.Default.Image
+        ViewerRoute.VIDEO -> Icons.Default.Movie
+        ViewerRoute.PACKAGE_DETAILS -> Icons.Default.Android
+        ViewerRoute.TEXT, ViewerRoute.NOTE -> Icons.Default.Notes
+        ViewerRoute.ARCHIVE -> Icons.Default.FolderZip
+        ViewerRoute.AUDIO -> Icons.Default.AudioFile
         else -> Icons.Default.Description
     }
     Column(Modifier.fillMaxWidth()) {
