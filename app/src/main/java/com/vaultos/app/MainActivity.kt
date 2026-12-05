@@ -753,15 +753,6 @@ private fun LibraryPage(
 
 @Composable
 private fun ItemRow(item: VaultItem, onClick: () -> Unit, onPin: (() -> Unit)? = null) {
-    val icon = when (ViewerRouteResolver.resolve(item)) {
-        ViewerRoute.IMAGE -> Icons.Default.Image
-        ViewerRoute.VIDEO -> Icons.Default.Movie
-        ViewerRoute.PACKAGE_DETAILS -> Icons.Default.Android
-        ViewerRoute.TEXT, ViewerRoute.NOTE -> Icons.Default.Notes
-        ViewerRoute.ARCHIVE -> Icons.Default.FolderZip
-        ViewerRoute.AUDIO -> Icons.Default.AudioFile
-        else -> Icons.Default.Description
-    }
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 4.dp, vertical = 11.dp),
@@ -776,7 +767,12 @@ private fun ItemRow(item: VaultItem, onClick: () -> Unit, onPin: (() -> Unit)? =
                 Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
                 Text("${item.category} · ${formatBytes(item.sizeBytes)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
-                    if (item.isArchived) "Saved in VaultOS" else "On device · original stays in place",
+                    when (item.preservationState.uppercase()) {
+                        "PRIVATE_COPY" -> "Private copy · preserved in VaultOS"
+                        "DEVICE_REFERENCE" -> "Device reference · original stays in place"
+                        "METADATA_ONLY" -> "Metadata only · no local payload"
+                        else -> "Preservation status unknown"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1377,14 +1373,13 @@ private fun FileThumbnail(item: VaultItem) {
         Image(bitmap!!.asImageBitmap(), contentDescription = item.name, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         return
     }
-    val icon = when (item.category) {
-        "Images" -> Icons.Default.Image
-        "Videos" -> Icons.Default.Movie
-        "Apps & APKs" -> Icons.Default.Android
-        "Text" -> Icons.Default.Notes
-        "Code" -> Icons.Default.Code
-        "Archives" -> Icons.Default.FolderZip
-        "Audio" -> Icons.Default.AudioFile
+    val icon = when (ViewerRouteResolver.resolve(item)) {
+        ViewerRoute.IMAGE -> Icons.Default.Image
+        ViewerRoute.VIDEO -> Icons.Default.Movie
+        ViewerRoute.PACKAGE_DETAILS -> Icons.Default.Android
+        ViewerRoute.TEXT, ViewerRoute.NOTE -> Icons.Default.Notes
+        ViewerRoute.ARCHIVE -> Icons.Default.FolderZip
+        ViewerRoute.AUDIO -> Icons.Default.AudioFile
         else -> Icons.Default.Description
     }
     Icon(icon, null, tint = Color(0xFF9AE6C1))
