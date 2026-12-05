@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import androidx.core.content.FileProvider
 import com.vaultos.app.data.VaultItem
 import com.vaultos.app.util.FileMimeTypeResolver
@@ -225,6 +228,20 @@ class VaultContentSourceResolver(
                     return SourceDescriptorResult.Unsafe(source.reason)
                 is ContentSourceResolution.Unsupported ->
                     return SourceDescriptorResult.Unsupported("Unsupported URI scheme: ${source.scheme ?: "none"}")
+            }
+            val seekable = try {
+                Os.lseek(descriptor.fileDescriptor, 0L, OsConstants.SEEK_CUR)
+                true
+            } catch (_: ErrnoException) {
+                false
+            } catch (_: RuntimeException) {
+                false
+            }
+            if (!seekable) {
+                runCatching { descriptor.close() }
+                return SourceDescriptorResult.Unsupported(
+                    "The content source returned a non-seekable descriptor"
+                )
             }
             SourceDescriptorResult.Opened(descriptor)
         } catch (failure: SecurityException) {
