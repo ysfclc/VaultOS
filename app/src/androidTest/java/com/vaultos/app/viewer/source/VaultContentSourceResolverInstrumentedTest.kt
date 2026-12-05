@@ -6,6 +6,10 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.test.core.app.ApplicationProvider
 import com.vaultos.app.data.VaultItem
+import com.vaultos.app.viewer.ViewerLaunchResolver
+import com.vaultos.app.viewer.ViewerLaunchResult
+import com.vaultos.app.viewer.ViewerRoute
+import com.vaultos.app.viewer.statusLabel
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -258,6 +262,68 @@ class VaultContentSourceResolverInstrumentedTest {
         opened.stream.use { it.readBytes() }
         assertArrayEquals(before, payload.readBytes())
         assertEquals(originalRecord, record)
+    }
+
+    @Test
+    fun viewerLaunchContractCarriesResolvedPrivateSourceAndSemanticRoute() {
+        val payload = File(context.filesDir, "vault/launch-photo.jpg").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(1, 2, 3))
+        }
+        val record = item(archivedPath = payload.absolutePath).copy(
+            name = "launch-photo.jpg",
+            mimeType = "image/jpeg"
+        )
+        val source = resolver.resolve(record)
+        val result = ViewerLaunchResolver.resolve(record, source)
+
+        assertTrue(result is ViewerLaunchResult.Ready)
+        assertEquals(ViewerRoute.IMAGE, result.route)
+        assertTrue(result.source is ContentSourceResolution.PrivateCopy)
+        assertEquals("Preserved private copy · stored in VaultOS", result.statusLabel())
+    }
+
+    @Test
+    fun viewerLaunchContractAllowsMetadataOnlyLinksWithoutInventingPayload() {
+        val record = item(
+            archivedPath = null,
+            originalUri = null,
+            preservation = "METADATA_ONLY",
+            itemType = "LINK"
+        ).copy(canonicalUrl = "https://example.com")
+        val source = resolver.resolve(record)
+        val result = ViewerLaunchResolver.resolve(record, source)
+
+        assertTrue(result is ViewerLaunchResult.Ready)
+        assertEquals(ViewerRoute.LINK, result.route)
+        assertTrue(result.source is ContentSourceResolution.MetadataOnly)
+        assertEquals("Metadata only · no local payload", result.statusLabel())
+    }
+
+    @Test
+    fun viewerLaunchContractSeparatesReviewUnsafeAndMissingStates() {
+        val reviewPayload = File(context.filesDir, "vault/review-photo.jpg").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(1, 2, 3))
+        }
+        val reviewItem = item(archivedPath = reviewPayload.absolutePath).copy(
+            classificationState = "NEEDS_REVIEW"
+        )
+        val reviewSource = resolver.resolve(reviewItem)
+        val review = ViewerLaunchResolver.resolve(reviewItem, reviewSource)
+        assertTrue(review is ViewerLaunchResult.ReviewRequired)
+        assertTrue(review.statusLabel().contains("Needs review"))
+
+        val outside = File(context.cacheDir, "outside-launch-source.bin").apply { writeText("outside") }
+        val unsafeItem = item(archivedPath = outside.absolutePath)
+        val unsafe = ViewerLaunchResolver.resolve(unsafeItem, resolver.resolve(unsafeItem))
+        assertTrue(unsafe is ViewerLaunchResult.Blocked)
+        assertTrue(unsafe.statusLabel().contains("Blocked as unsafe"))
+
+        val missingItem = item(archivedPath = File(vaultRoot, "missing-launch-source.jpg").absolutePath)
+        val missing = ViewerLaunchResolver.resolve(missingItem, resolver.resolve(missingItem))
+        assertTrue(missing is ViewerLaunchResult.Unavailable)
+        assertTrue(missing.statusLabel().contains("Source unavailable"))
     }
 
     @Test
