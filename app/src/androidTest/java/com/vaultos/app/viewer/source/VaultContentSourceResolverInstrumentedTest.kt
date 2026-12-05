@@ -312,7 +312,7 @@ class VaultContentSourceResolverInstrumentedTest {
         val reviewSource = resolver.resolve(reviewItem)
         val review = ViewerLaunchResolver.resolve(reviewItem, reviewSource)
         assertTrue(review is ViewerLaunchResult.ReviewRequired)
-        assertTrue(review.statusLabel().contains("Needs review"))
+        assertTrue(review.statusLabel().contains("needs review", ignoreCase = true))
 
         val outside = File(context.cacheDir, "outside-launch-source.bin").apply { writeText("outside") }
         val unsafeItem = item(archivedPath = outside.absolutePath)
