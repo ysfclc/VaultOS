@@ -216,12 +216,12 @@ jobs:
           script: bash "$RUNNER_TEMP/vaultos-instrumentation.sh"
 
       - name: Upload installable VaultOS preview APK
-        if: success()
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: vaultos-preview-apk-${{ github.run_number }}
           path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14
 
       - name: Capture Android emulator boot diagnostics

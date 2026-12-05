@@ -164,6 +164,9 @@ class VaultContentSourceResolver(
     }
 
     private fun resolveDeviceFile(uri: Uri): ContentSourceResolution {
+        if (!uri.isHierarchical) {
+            return ContentSourceResolution.Unsafe("Opaque file URIs are not supported")
+        }
         val authority = uri.authority
         if (!authority.isNullOrBlank() && !authority.equals("localhost", ignoreCase = true)) {
             return ContentSourceResolution.Unsafe("A file URI with a remote authority is not supported")
