@@ -266,7 +266,7 @@ class VaultContentSourceResolverInstrumentedTest {
 
     @Test
     fun viewerLaunchContractCarriesResolvedPrivateSourceAndSemanticRoute() {
-        val payload = File(context.filesDir, "vault/launch-photo.jpg").apply {
+        val payload = File(vaultRoot, "launch-photo.jpg").apply {
             parentFile?.mkdirs()
             writeBytes(byteArrayOf(1, 2, 3))
         }
@@ -302,7 +302,7 @@ class VaultContentSourceResolverInstrumentedTest {
 
     @Test
     fun viewerLaunchContractSeparatesReviewUnsafeAndMissingStates() {
-        val reviewPayload = File(context.filesDir, "vault/review-photo.jpg").apply {
+        val reviewPayload = File(vaultRoot, "review-photo.jpg").apply {
             parentFile?.mkdirs()
             writeBytes(byteArrayOf(1, 2, 3))
         }
