@@ -173,13 +173,13 @@ jobs:
           ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 34
-          target: google_apis
+          target: default
           arch: x86_64
           profile: pixel_2
-          cores: 2
-          ram-size: 2048M
-          heap-size: 512M
-          emulator-boot-timeout: 600
+          cores: 4
+          ram-size: 4096M
+          heap-size: 1024M
+          emulator-boot-timeout: 900
           disable-animations: true
           script: gradle --no-daemon connectedDebugAndroidTest
 
