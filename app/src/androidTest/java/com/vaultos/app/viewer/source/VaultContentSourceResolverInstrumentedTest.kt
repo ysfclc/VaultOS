@@ -58,6 +58,14 @@ class VaultContentSourceResolverInstrumentedTest {
     }
 
     @Test
+    fun rejectsNonSeekableProviderDescriptors() {
+        val uri = Uri.parse("content://com.vaultos.app.testcontent/pipe")
+        val source = resolver.resolve(item(archivedPath = null, originalUri = uri.toString(), preservation = "DEVICE_REFERENCE"))
+        val opened = resolver.openFileDescriptor(source)
+        assertTrue(opened is SourceDescriptorResult.Unsupported)
+    }
+
+    @Test
     fun reportsRevokedProviderAccessSeparately() {
         val uri = Uri.parse("content://com.vaultos.app.testcontent/revoked")
         val source = resolver.resolve(item(archivedPath = null, originalUri = uri.toString(), preservation = "DEVICE_REFERENCE"))
