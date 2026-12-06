@@ -199,6 +199,9 @@ jobs:
           SCRIPT
           chmod 700 "$RUNNER_TEMP/vaultos-instrumentation.sh"
 
+      - name: Build installable VaultOS preview APK
+        run: gradle --no-daemon assembleDebug
+
       - name: Run Android-backed typing memory tests
         uses: reactivecircus/android-emulator-runner@v2
         env:
