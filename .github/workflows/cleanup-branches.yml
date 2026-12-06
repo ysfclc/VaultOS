@@ -1,0 +1,58 @@
+name: VaultOS one-branch cleanup
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+jobs:
+  retire-feature-branches:
+    if: contains(github.event.head_commit.message, '[consolidate-branches]')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete all non-main working branches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          branches=(
+            "ci/retry-android-build-ubuntu2204-2026-11-13"
+            "consolidation/vaultos-final-20261206"
+            "feat/usb-home-entry-0141"
+            "feat/usb-otg-diagnostics-0140"
+            "feature/clipboard-core-integrity"
+            "feature/vaultos-source-access-phase0"
+            "fix/instrumentation-maven-429-retry"
+            "fix/keyboard-focus-0132"
+            "fix/keyboard-typing-and-ux-0.13.1"
+            "fix/keyboard-window-focus"
+            "fix/keyboard-window-focus-main"
+            "fix/vaultos-api34-provider-fixture-java"
+            "keyboard/benchmark-baseline-plan-2026-11-13"
+            "keyboard/kbd1-autocorrect-cursor-guard-2026-11-13"
+            "perf/keyboard-keystroke-latency-0133"
+            "planning/usb-otg-storage-integration"
+            "product/consolidated-data-rescue-20261127"
+            "product/vaultos-data-foundation"
+            "product/vaultos-experience-reset"
+            "product/vaultos-library-ui"
+            "product/vaultos-native-viewer-plan"
+            "product/vaultos-product-foundation"
+            "security/signing-rotation-runbook-20261125"
+            "security/stop-legacy-apk-signing-20261125"
+            "test/backup-manifest-preflight-0136"
+            "test/backup-restore-integrity-0135"
+            "ux-reset/0.13.0"
+          )
+          for branch in "${branches[@]}"; do
+            if gh api --silent -X DELETE "repos/${GH_REPO}/git/refs/heads/${branch}"; then
+              echo "Deleted ${branch}"
+            else
+              echo "Already absent or protected: ${branch}"
+            fi
+          done
