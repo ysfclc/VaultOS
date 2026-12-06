@@ -97,7 +97,7 @@ class VaultKeyboardService : InputMethodService(), SpellCheckerSession.SpellChec
     private var lastSpaceAt = 0L
 
     private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener {
-        if (getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_AUTO_CAPTURE, true)) {
+        if (getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_AUTO_CAPTURE, false)) {
             captureClipboard(showToast = false)
         }
     }
@@ -1435,7 +1435,7 @@ class VaultKeyboardService : InputMethodService(), SpellCheckerSession.SpellChec
 
     private fun captureClipboard(showToast: Boolean) {
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-        if (!showToast && !prefs.getBoolean(KEY_AUTO_CAPTURE, true)) return
+        if (!showToast && !prefs.getBoolean(KEY_AUTO_CAPTURE, false)) return
         val info = currentInputEditorInfo
         val variation = info?.inputType?.and(InputType.TYPE_MASK_VARIATION)
         if (variation != null && variation in setOf(

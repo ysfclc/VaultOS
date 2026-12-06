@@ -61,6 +61,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.vaultos.app.util.FileMimeTypeResolver
 import com.vaultos.app.data.VaultDatabase
 import com.vaultos.app.data.VaultItem
 import com.vaultos.app.data.VaultDao
@@ -450,7 +451,18 @@ private fun VaultApp(activity: MainActivity, repository: VaultRepository, resume
                         Text("${item.category} · ${formatBytes(item.sizeBytes)} · ${if (item.isArchived) "Archived" else "Indexed"}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         Text("Source: ${item.source}", style = MaterialTheme.typography.bodySmall)
                         Text(item.mimeType, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (item.category == "Images" || item.category == "Videos" || item.category == "Audio" || item.name.endsWith(".pdf", true)) ItemPreview(item, 320)
+                        if (item.category == "Images" || item.category == "Videos" || item.category == "Audio" || item.name.endsWith(".pdf", true)) {
+                            ItemPreview(item, 320)
+                            Text(
+                                when (item.category) {
+                                    "Videos", "Audio" -> "Preview only · playback opens in another app"
+                                    "Images" -> "Preview only · full image opens in another app"
+                                    else -> "First-page preview · full document opens in another app"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         if (isText) Text(item.textContent?.take(3000).orEmpty().ifBlank { "Text content is preserved in the original file." }, maxLines = 16, overflow = TextOverflow.Ellipsis)
                         else if (item.category != "Images") Text(item.archivedPath ?: item.originalUri ?: "Indexed item", maxLines = 3, overflow = TextOverflow.Ellipsis)
                         if (isText && item.sizeBytes > 3000) Text("The complete ${item.sizeBytes} byte original is preserved. Copy reads the full file only when requested.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -483,7 +495,16 @@ private fun VaultApp(activity: MainActivity, repository: VaultRepository, resume
                             openItem(activity, item, onMessage = { message = it })
                             showItem = null
                         }
-                    }) { Text(if (isCopying) "Loading…" else if (isText) "Copy full text" else "Open") }
+                    }) {
+                        Text(
+                            when {
+                                isCopying -> "Loading…"
+                                isText -> "Copy full text"
+                                item.category == "Videos" || item.category == "Audio" -> "Play with…"
+                                else -> "Open with…"
+                            }
+                        )
+                    }
                 },
                 dismissButton = {
                     Row {
@@ -1346,8 +1367,8 @@ private fun decodeVaultThumbnail(file: File, maxDimension: Int): Bitmap? {
     val decoded = runCatching {
         when (file.extension.lowercase()) {
             "pdf" -> decodePdfFirstPage(file, maxDimension)
-            "mp4", "m4v", "mov", "3gp", "mkv", "webm" -> decodeVideoFrame(file)
-            "mp3", "m4a", "aac", "flac", "ogg", "wav" -> decodeAudioArtwork(file, maxDimension)
+            "mp4", "m4v", "mov", "3gp", "mkv", "webm", "avi", "mpeg", "mpg" -> decodeVideoFrame(file)
+            "mp3", "m4a", "aac", "flac", "ogg", "wav", "opus", "wma" -> decodeAudioArtwork(file, maxDimension)
             else -> decodeSampledImage(file, maxDimension)
         }
     }.getOrNull()
@@ -1525,7 +1546,7 @@ private fun loadAppCatalogue(activity: MainActivity, archivedItems: List<VaultIt
 
 @Composable private fun SettingsPage(activity: MainActivity, repository: VaultRepository, permissionGranted: Boolean, backupLauncher: androidx.activity.result.ActivityResultLauncher<Uri?>, onMessage: (String) -> Unit) {
     val prefs = activity.getSharedPreferences(VaultKeyboardService.PREFS, Context.MODE_PRIVATE)
-    var autoCapture by remember { mutableStateOf(prefs.getBoolean(VaultKeyboardService.KEY_AUTO_CAPTURE, true)) }
+    var autoCapture by remember { mutableStateOf(prefs.getBoolean(VaultKeyboardService.KEY_AUTO_CAPTURE, false)) }
     var autoArchiveNewFiles by remember { mutableStateOf(prefs.getBoolean(StorageScanWorker.KEY_AUTO_ARCHIVE_NEW_FILES, false)) }
     var keyboardLanguage by remember { mutableStateOf(prefs.getString(VaultKeyboardService.KEY_LANGUAGE, "en") ?: "en") }
     var busy by remember { mutableStateOf(false) }
@@ -1589,7 +1610,7 @@ private fun loadAppCatalogue(activity: MainActivity, archivedItems: List<VaultIt
                 }
                 Text("Type includes EN / PL / TR completions, typo corrections, opt-in local word learning, personal dictionary, and next-word suggestions. Double-space punctuation and sentence capitalization are built in. Clips searches clipboard history; Cmd finds VaultOS content. More contains keyboard controls and privacy settings.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text("Automatically save clipboard content"); Text("On when VaultOS is the active keyboard. Captures text and shared clipboard attachments; sensitive clips and password fields are skipped when detectable.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    Column(Modifier.weight(1f)) { Text("Automatically save clipboard content"); Text("Off by default. When you opt in and VaultOS is the active keyboard, clipboard changes may be saved. Sensitive clips and password fields are skipped when detectable; source apps may omit sensitivity markers.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     Switch(
                         modifier = Modifier.semantics { contentDescription = "Automatically save clipboard content" },
                         checked = autoCapture,
@@ -1848,7 +1869,8 @@ private fun openItem(context: Context, item: VaultItem, onMessage: (String) -> U
         else -> null
     }
     if (uri == null) { onMessage("Original file is no longer available"); return }
-    val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, item.mimeType).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    val mimeType = FileMimeTypeResolver.resolve(item.name, item.mimeType, item.itemType == "TEXT")
+    val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mimeType).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     runCatching { context.startActivity(Intent.createChooser(intent, "Open with")) }
         .onFailure { onMessage("No compatible app found to open this file") }
 }
@@ -1870,14 +1892,15 @@ private fun shareItem(context: Context, item: VaultItem, onMessage: (String) -> 
         else -> null
     }
     if (uri == null) { onMessage("File is not available to share"); return }
-    val intent = Intent(Intent.ACTION_SEND).setType(item.mimeType).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    val mimeType = FileMimeTypeResolver.resolve(item.name, item.mimeType, item.itemType == "TEXT")
+    val intent = Intent(Intent.ACTION_SEND).setType(mimeType).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     context.startActivity(Intent.createChooser(intent, "Share file"))
 }
 
 private fun shareDeviceFile(activity: Context, file: File, onMessage: (String) -> Unit) {
     val uri = runCatching { FileProvider.getUriForFile(activity, "${activity.packageName}.files", file) }.getOrNull()
     if (uri == null) { onMessage("Could not create a secure file link"); return }
-    val mime = if (file.isDirectory) "resource/folder" else android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream"
+    val mime = if (file.isDirectory) "resource/folder" else FileMimeTypeResolver.resolve(file.name, null)
     val intent = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     runCatching { activity.startActivity(Intent.createChooser(intent, "Share file")) }.onFailure { onMessage("Could not share this file") }
 }
@@ -1885,7 +1908,7 @@ private fun shareDeviceFile(activity: Context, file: File, onMessage: (String) -
 private fun openDeviceFile(activity: Context, file: File, onMessage: (String) -> Unit) {
     val uri = runCatching { FileProvider.getUriForFile(activity, "${activity.packageName}.files", file) }.getOrNull()
     if (uri == null) { onMessage("Could not create a secure file link"); return }
-    val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream"
+    val mime = FileMimeTypeResolver.resolve(file.name, null)
     val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     runCatching { activity.startActivity(Intent.createChooser(intent, "Open with")) }.onFailure { onMessage("No application can open this file") }
 }
