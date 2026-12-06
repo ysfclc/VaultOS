@@ -165,7 +165,17 @@ class StorageScanWorker(context: Context, params: WorkerParameters) : CoroutineW
                 val path = cursor.getString(pathColumn)?.takeIf { it.isNotBlank() } ?: continue
                 val file = File(path)
                 if (!file.isFile || !file.canRead() || isExcludedFile(file)) continue
-                runCatching { repository.archiveIncomingFile(file, "Automatically captured from device storage") }
+                try {
+                    if (prefs.getBoolean(KEY_AUTO_ARCHIVE_NEW_FILES, false)) {
+                        repository.archiveIncomingFile(file, "Automatically archived from device storage")
+                    } else {
+                        repository.indexFile(file, "New device file (indexed)")
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // A failed item is left at its source; the scan continues without claiming it was archived.
+                }
                 processed++
                 if (processed % 250 == 0) setProgress(workDataOf("processed" to processed, "mode" to "incremental"))
             }
@@ -199,6 +209,7 @@ class StorageScanWorker(context: Context, params: WorkerParameters) : CoroutineW
         const val KEY_INITIAL_SCAN_DONE = "initial_storage_scan_complete"
         const val KEY_FIRST_SCAN_AT = "first_storage_scan_at"
         const val KEY_VAULT_ONLY = "vault_only"
+        const val KEY_AUTO_ARCHIVE_NEW_FILES = "auto_archive_new_files"
         private const val KEY_PENDING_DIRS = "storage_scan_pending_directories"
         private const val KEY_INITIAL_SCAN_STARTED_AT = "initial_storage_scan_started_at"
         private const val KEY_LAST_INCREMENTAL_SCAN_AT = "last_incremental_storage_scan_at"
