@@ -797,7 +797,7 @@ private fun MorePage(onApps: () -> Unit, onSettings: () -> Unit) {
     }
 }
 
-@Composable @Composable
+@Composable
 private fun Metric(label: String, value: String, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(
