@@ -59,7 +59,7 @@
 
         <provider
             android:name=".provider.VaultDocumentsProvider"
-            android:authorities="com.vaultos.app.documents"
+            android:authorities="${applicationId}.documents"
             android:exported="true"
             android:grantUriPermissions="true"
             android:permission="android.permission.MANAGE_DOCUMENTS">
