@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -61,6 +62,18 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.vaultos.app.viewer.source.ContentSourceResolution
+import com.vaultos.app.viewer.source.ExternalHandoffResult
+import com.vaultos.app.viewer.source.ExternalUriResult
+import com.vaultos.app.viewer.source.SourceDescriptorResult
+import com.vaultos.app.viewer.source.SourceReadResult
+import com.vaultos.app.viewer.source.VaultContentSourceResolver
+import com.vaultos.app.viewer.source.VaultExternalHandoff
+import com.vaultos.app.viewer.ViewerLaunchResolver
+import com.vaultos.app.viewer.ViewerLaunchResult
+import com.vaultos.app.viewer.ViewerRoute
+import com.vaultos.app.viewer.ViewerRouteResolver
+import com.vaultos.app.viewer.statusLabel
 import com.vaultos.app.util.FileMimeTypeResolver
 import com.vaultos.app.data.VaultDatabase
 import com.vaultos.app.data.VaultItem
@@ -438,7 +451,21 @@ private fun VaultApp(activity: MainActivity, repository: VaultRepository, resume
         }
 
         showItem?.let { item ->
-            val isText = item.category == "Text" || item.category == "Code"
+            val viewerRoute = remember(
+                item.id, item.name, item.mimeType, item.itemType, item.fileFamily,
+                item.classificationState, item.preservationState, item.archivedPath,
+                item.originalUri, item.canonicalUrl
+            ) { ViewerRouteResolver.resolve(item) }
+            val viewerSource = remember(item.id, item.archivedPath, item.originalUri, item.preservationState) {
+                VaultContentSourceResolver(activity).resolve(item)
+            }
+            val viewerLaunch = remember(item, viewerRoute, viewerSource) {
+                ViewerLaunchResolver.resolve(item, viewerSource)
+            }
+            val isText = item.itemType.equals("TEXT", ignoreCase = true) ||
+                item.itemType.equals("NOTE", ignoreCase = true) ||
+                item.fileFamily.equals("CODE", ignoreCase = true) ||
+                item.fileFamily.equals("TEXT_FILE", ignoreCase = true)
             var isCopying by remember(item.id) { mutableStateOf(false) }
             AlertDialog(
                 onDismissRequest = { if (!isCopying) showItem = null },
@@ -450,21 +477,26 @@ private fun VaultApp(activity: MainActivity, repository: VaultRepository, resume
                     ) {
                         Text("${item.category} · ${formatBytes(item.sizeBytes)} · ${if (item.isArchived) "Archived" else "Indexed"}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         Text("Source: ${item.source}", style = MaterialTheme.typography.bodySmall)
+                        Text(viewerLaunch.statusLabel(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(item.mimeType, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (item.category == "Images" || item.category == "Videos" || item.category == "Audio" || item.name.endsWith(".pdf", true)) {
+                        if (viewerLaunch is ViewerLaunchResult.Ready &&
+                            (viewerRoute == ViewerRoute.IMAGE || viewerRoute == ViewerRoute.VIDEO ||
+                                viewerRoute == ViewerRoute.AUDIO || viewerRoute == ViewerRoute.PDF)
+                        ) {
                             ItemPreview(item, 320)
                             Text(
-                                when (item.category) {
-                                    "Videos", "Audio" -> "Preview only · playback opens in another app"
-                                    "Images" -> "Preview only · full image opens in another app"
-                                    else -> "First-page preview · full document opens in another app"
+                                when (viewerRoute) {
+                                    ViewerRoute.VIDEO, ViewerRoute.AUDIO -> "Preview only · playback opens in another app"
+                                    ViewerRoute.IMAGE -> "Preview only · full image opens in another app"
+                                    ViewerRoute.PDF -> "First-page preview · full document opens in another app"
+                                    else -> "Limited preview"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         if (isText) Text(item.textContent?.take(3000).orEmpty().ifBlank { "Text content is preserved in the original file." }, maxLines = 16, overflow = TextOverflow.Ellipsis)
-                        else if (item.category != "Images") Text(item.archivedPath ?: item.originalUri ?: "Indexed item", maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        else if (viewerRoute != ViewerRoute.IMAGE) Text(item.archivedPath ?: item.originalUri ?: "Indexed item", maxLines = 3, overflow = TextOverflow.Ellipsis)
                         if (isText && item.sizeBytes > 3000) Text("The complete ${item.sizeBytes} byte original is preserved. Copy reads the full file only when requested.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         HorizontalDivider(color = Color(0xFF303943))
                         ItemOrganizerSection(dao, item, uiScope)
@@ -500,7 +532,8 @@ private fun VaultApp(activity: MainActivity, repository: VaultRepository, resume
                             when {
                                 isCopying -> "Loading…"
                                 isText -> "Copy full text"
-                                item.category == "Videos" || item.category == "Audio" -> "Play with…"
+                                viewerLaunch is ViewerLaunchResult.Ready &&
+                                    (viewerRoute == ViewerRoute.VIDEO || viewerRoute == ViewerRoute.AUDIO) -> "Play with…"
                                 else -> "Open with…"
                             }
                         )
@@ -720,16 +753,6 @@ private fun LibraryPage(
 
 @Composable
 private fun ItemRow(item: VaultItem, onClick: () -> Unit, onPin: (() -> Unit)? = null) {
-    val icon = when (item.category) {
-        "Images" -> Icons.Default.Image
-        "Videos" -> Icons.Default.Movie
-        "Apps & APKs" -> Icons.Default.Android
-        "Text" -> Icons.Default.Notes
-        "Code" -> Icons.Default.Code
-        "Archives" -> Icons.Default.FolderZip
-        "Audio" -> Icons.Default.AudioFile
-        else -> Icons.Default.Description
-    }
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 4.dp, vertical = 11.dp),
@@ -744,7 +767,12 @@ private fun ItemRow(item: VaultItem, onClick: () -> Unit, onPin: (() -> Unit)? =
                 Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
                 Text("${item.category} · ${formatBytes(item.sizeBytes)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
-                    if (item.isArchived) "Saved in VaultOS" else "On device · original stays in place",
+                    when (item.preservationState.uppercase()) {
+                        "PRIVATE_COPY" -> "Private copy · preserved in VaultOS"
+                        "DEVICE_REFERENCE" -> "Device reference · original stays in place"
+                        "METADATA_ONLY" -> "Metadata only · no local payload"
+                        else -> "Preservation status unknown"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1322,35 +1350,36 @@ private fun FileBrowserPage(activity: MainActivity, repository: VaultRepository,
 
 @Composable
 private fun ItemPreview(item: VaultItem, maxHeight: Int) {
-    val path = item.archivedPath ?: item.originalUri?.let { runCatching { Uri.parse(it).path }.getOrNull() }
-    var bitmap by remember(path) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(path) {
+    val context = LocalContext.current
+    val sourceKey = "${item.id}:${item.archivedPath}:${item.originalUri}:${item.modifiedAt}"
+    var bitmap by remember(sourceKey) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(sourceKey) {
         bitmap = null
-        if (!path.isNullOrBlank()) bitmap = withContext(Dispatchers.IO) { decodeVaultThumbnail(File(path), 640) }
+        bitmap = withContext(Dispatchers.IO) { decodeVaultThumbnail(context, item, 640) }
     }
     if (bitmap != null) Image(bitmap!!.asImageBitmap(), contentDescription = item.name, modifier = Modifier.fillMaxWidth().heightIn(max = maxHeight.dp), contentScale = ContentScale.Fit)
 }
 
 @Composable
 private fun FileThumbnail(item: VaultItem) {
-    val path = item.archivedPath ?: item.originalUri?.let { runCatching { Uri.parse(it).path }.getOrNull() }
-    var bitmap by remember(path) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(path) {
+    val context = LocalContext.current
+    val sourceKey = "${item.id}:${item.archivedPath}:${item.originalUri}:${item.modifiedAt}"
+    var bitmap by remember(sourceKey) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(sourceKey) {
         bitmap = null
-        if (!path.isNullOrBlank()) bitmap = withContext(Dispatchers.IO) { decodeVaultThumbnail(File(path), 192) }
+        bitmap = withContext(Dispatchers.IO) { decodeVaultThumbnail(context, item, 192) }
     }
     if (bitmap != null) {
         Image(bitmap!!.asImageBitmap(), contentDescription = item.name, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         return
     }
-    val icon = when (item.category) {
-        "Images" -> Icons.Default.Image
-        "Videos" -> Icons.Default.Movie
-        "Apps & APKs" -> Icons.Default.Android
-        "Text" -> Icons.Default.Notes
-        "Code" -> Icons.Default.Code
-        "Archives" -> Icons.Default.FolderZip
-        "Audio" -> Icons.Default.AudioFile
+    val icon = when (ViewerRouteResolver.resolve(item)) {
+        ViewerRoute.IMAGE -> Icons.Default.Image
+        ViewerRoute.VIDEO -> Icons.Default.Movie
+        ViewerRoute.PACKAGE_DETAILS -> Icons.Default.Android
+        ViewerRoute.TEXT, ViewerRoute.NOTE -> Icons.Default.Notes
+        ViewerRoute.ARCHIVE -> Icons.Default.FolderZip
+        ViewerRoute.AUDIO -> Icons.Default.AudioFile
         else -> Icons.Default.Description
     }
     Icon(icon, null, tint = Color(0xFF9AE6C1))
@@ -1358,6 +1387,21 @@ private fun FileThumbnail(item: VaultItem) {
 
 private val thumbnailCache = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 1024L / 12L).toInt().coerceAtLeast(1024)) {
     override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+}
+
+private fun decodeVaultThumbnail(context: Context, item: VaultItem, maxDimension: Int): Bitmap? {
+    val resolver = VaultContentSourceResolver(context)
+    return when (val source = resolver.resolve(item)) {
+        is ContentSourceResolution.PrivateCopy -> decodeVaultThumbnail(source.file, maxDimension)
+        is ContentSourceResolution.DeviceFile -> decodeVaultThumbnail(source.file, maxDimension)
+        is ContentSourceResolution.ContentProvider -> {
+            val key = "${item.id}:${source.uri}:${item.sizeBytes}:${item.modifiedAt}:$maxDimension"
+            thumbnailCache.get(key) ?: runCatching {
+                decodeContentThumbnail(context, resolver, source, item.name, item.mimeType, maxDimension)
+            }.getOrNull()?.also { thumbnailCache.put(key, it) }
+        }
+        else -> null
+    }
 }
 
 private fun decodeVaultThumbnail(file: File, maxDimension: Int): Bitmap? {
@@ -1376,6 +1420,79 @@ private fun decodeVaultThumbnail(file: File, maxDimension: Int): Bitmap? {
     return decoded
 }
 
+private fun decodeContentThumbnail(
+    context: Context,
+    sourceResolver: VaultContentSourceResolver,
+    source: ContentSourceResolution.ContentProvider,
+    name: String,
+    mimeType: String,
+    maxDimension: Int
+): Bitmap? {
+    val mime = FileMimeTypeResolver.resolve(name, mimeType)
+    return when {
+        mime == "application/pdf" -> {
+            when (val opened = sourceResolver.openFileDescriptor(source)) {
+                is SourceDescriptorResult.Opened -> opened.descriptor.use { decodePdfFirstPage(it, maxDimension) }
+                else -> null
+            }
+        }
+        mime.startsWith("video/") -> {
+            val uri = (sourceResolver.externalUri(source) as? ExternalUriResult.Ready)?.uri ?: return null
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, uri)
+                retriever.getFrameAtTime(1_000_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            } finally {
+                retriever.release()
+            }
+        }
+        mime.startsWith("audio/") -> {
+            val uri = (sourceResolver.externalUri(source) as? ExternalUriResult.Ready)?.uri ?: return null
+            val retriever = MediaMetadataRetriever()
+            val bytes = try {
+                retriever.setDataSource(context, uri)
+                retriever.embeddedPicture
+            } finally {
+                retriever.release()
+            } ?: return null
+            decodeSampledImage(bytes, maxDimension)
+        }
+        else -> decodeSampledImage(sourceResolver, source, maxDimension)
+    }
+}
+
+private fun decodeSampledImage(
+    sourceResolver: VaultContentSourceResolver,
+    source: ContentSourceResolution.ContentProvider,
+    maxDimension: Int
+): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    val boundsStream = (sourceResolver.openInputStream(source) as? SourceReadResult.Opened)?.stream ?: return null
+    boundsStream.use { BitmapFactory.decodeStream(it, null, bounds) }
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (bounds.outWidth / sample > maxDimension * 2 || bounds.outHeight / sample > maxDimension * 2) sample *= 2
+    val imageStream = (sourceResolver.openInputStream(source) as? SourceReadResult.Opened)?.stream ?: return null
+    return imageStream.use {
+        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.RGB_565
+        })
+    }
+}
+
+private fun decodeSampledImage(bytes: ByteArray, maxDimension: Int): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (bounds.outWidth / sample > maxDimension * 2 || bounds.outHeight / sample > maxDimension * 2) sample *= 2
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
+        inSampleSize = sample
+        inPreferredConfig = Bitmap.Config.RGB_565
+    })
+}
+
 private fun decodeSampledImage(file: File, maxDimension: Int): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.absolutePath, bounds)
@@ -1388,8 +1505,10 @@ private fun decodeSampledImage(file: File, maxDimension: Int): Bitmap? {
     })
 }
 
-private fun decodePdfFirstPage(file: File, maxDimension: Int): Bitmap? {
-    val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+private fun decodePdfFirstPage(file: File, maxDimension: Int): Bitmap? =
+    ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { decodePdfFirstPage(it, maxDimension) }
+
+private fun decodePdfFirstPage(descriptor: ParcelFileDescriptor, maxDimension: Int): Bitmap? {
     return PdfRenderer(descriptor).use { renderer ->
         if (renderer.pageCount == 0) return null
         val page = renderer.openPage(0)
@@ -1862,39 +1981,21 @@ private fun captureClipboard(activity: Context, repository: VaultRepository, onM
 }
 
 private fun openItem(context: Context, item: VaultItem, onMessage: (String) -> Unit) {
-    val uri = when {
-        !item.archivedPath.isNullOrBlank() -> runCatching { FileProvider.getUriForFile(context, "${context.packageName}.files", File(item.archivedPath)) }.getOrNull()
-        !item.originalUri.isNullOrBlank() && item.originalUri.startsWith("content:") -> Uri.parse(item.originalUri)
-        !item.originalUri.isNullOrBlank() && item.originalUri.startsWith("file:") -> runCatching { FileProvider.getUriForFile(context, "${context.packageName}.files", File(Uri.parse(item.originalUri).path ?: "")) }.getOrNull()
-        else -> null
+    when (val handoff = VaultExternalHandoff(context).open(item)) {
+        is ExternalHandoffResult.Unavailable -> onMessage(handoff.reason)
+        is ExternalHandoffResult.Ready -> runCatching {
+            context.startActivity(Intent.createChooser(handoff.intent, handoff.chooserTitle))
+        }.onFailure { onMessage("No compatible app found or source permission is no longer available") }
     }
-    if (uri == null) { onMessage("Original file is no longer available"); return }
-    val mimeType = FileMimeTypeResolver.resolve(item.name, item.mimeType, item.itemType == "TEXT")
-    val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mimeType).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    runCatching { context.startActivity(Intent.createChooser(intent, "Open with")) }
-        .onFailure { onMessage("No compatible app found to open this file") }
 }
 
 private fun shareItem(context: Context, item: VaultItem, onMessage: (String) -> Unit) {
-    if (item.category == "Text" || item.category == "Code") {
-        val path = item.archivedPath?.let(::File) ?: item.originalUri?.takeIf { it.startsWith("file:") }?.let { Uri.parse(it).path?.let(::File) }
-        val text = path?.takeIf { it.isFile }?.let { runCatching { it.readText(Charsets.UTF_8) }.getOrNull() }
-        if (text != null) {
-            val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-            context.startActivity(Intent.createChooser(intent, "Share text")); return
-        }
-        onMessage("Complete text is unavailable; VaultOS will not share a shortened preview")
-        return
+    when (val handoff = VaultExternalHandoff(context).share(item)) {
+        is ExternalHandoffResult.Unavailable -> onMessage(handoff.reason)
+        is ExternalHandoffResult.Ready -> runCatching {
+            context.startActivity(Intent.createChooser(handoff.intent, handoff.chooserTitle))
+        }.onFailure { onMessage("Could not share this item or its source permission is no longer available") }
     }
-    val uri = when {
-        !item.archivedPath.isNullOrBlank() -> runCatching { FileProvider.getUriForFile(context, "${context.packageName}.files", File(item.archivedPath)) }.getOrNull()
-        !item.originalUri.isNullOrBlank() && item.originalUri.startsWith("content:") -> Uri.parse(item.originalUri)
-        else -> null
-    }
-    if (uri == null) { onMessage("File is not available to share"); return }
-    val mimeType = FileMimeTypeResolver.resolve(item.name, item.mimeType, item.itemType == "TEXT")
-    val intent = Intent(Intent.ACTION_SEND).setType(mimeType).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    context.startActivity(Intent.createChooser(intent, "Share file"))
 }
 
 private fun shareDeviceFile(activity: Context, file: File, onMessage: (String) -> Unit) {

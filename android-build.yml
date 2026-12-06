@@ -68,16 +68,8 @@ jobs:
             exit 1
           }
 
-      - name: Run unit tests, lint and build isolated preview APK
-        run: gradle --no-daemon clean testDebugUnitTest lintDebug assembleDebug
-
-      - name: Upload isolated preview APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: vaultos-preview-${{ github.run_number }}
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 14
+      - name: Run JVM tests and Android lint (no distributable APK)
+        run: gradle --no-daemon clean testDebugUnitTest lintDebug
 
       - name: Add build summary
         if: always()
@@ -86,8 +78,8 @@ jobs:
           {
             echo "## VaultOS Android validation"
             echo "- JVM unit tests and Android lint only"
-            echo "- An isolated debug-signed preview APK is uploaded under package com.vaultos.app.preview"
-            echo "- Preview APK is side-by-side only; it cannot update the production package"
+            echo "- No APK/AAB artifact is generated or uploaded by the JVM validation job"
+            echo "- Release artifacts remain blocked until product, migration, accessibility, backup and device gates pass"
             echo "- No production release APK is signed, uploaded or published"
             echo "- API 35 instrumentation builds test-only APKs with the generated default debug signer"
             echo "- Release signing is disabled pending verified replacement-key lineage"
@@ -175,21 +167,62 @@ jobs:
             exit 1
           fi
 
+      - name: Prepare instrumentation retry script
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/vaultos-instrumentation.sh" <<'SCRIPT'
+          #!/usr/bin/env bash
+          set -uo pipefail
+          log_file="$(mktemp)"
+          cleanup() { rm -f "$log_file"; }
+          trap cleanup EXIT
+          attempt=1
+          while [ "$attempt" -le 3 ]; do
+            echo "Instrumentation attempt $attempt/3"
+            if gradle --no-daemon connectedDebugAndroidTest >"$log_file" 2>&1; then
+              cat "$log_file"
+              exit 0
+            else
+              gradle_status=$?
+            fi
+            cat "$log_file"
+            if [ "$attempt" -lt 3 ] && grep -Eqi "status code 429|Too Many Requests" "$log_file"; then
+              delay=$((attempt * 20))
+              echo "Maven Central rate-limited dependency resolution (HTTP 429); retrying in ${delay}s."
+              sleep "$delay"
+              attempt=$((attempt + 1))
+              continue
+            fi
+            exit "$gradle_status"
+          done
+          exit 1
+          SCRIPT
+          chmod 700 "$RUNNER_TEMP/vaultos-instrumentation.sh"
+
       - name: Run Android-backed typing memory tests
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 34
-          target: google_apis
+          target: default
           arch: x86_64
           profile: pixel_2
-          cores: 2
-          ram-size: 2048M
-          heap-size: 512M
-          emulator-boot-timeout: 600
+          cores: 4
+          ram-size: 4096M
+          heap-size: 1024M
+          emulator-boot-timeout: 900
           disable-animations: true
-          script: gradle --no-daemon connectedDebugAndroidTest
+          script: bash "$RUNNER_TEMP/vaultos-instrumentation.sh"
+
+      - name: Upload installable VaultOS preview APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vaultos-preview-apk-${{ github.run_number }}
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Capture Android emulator boot diagnostics
         if: always()
