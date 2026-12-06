@@ -16,13 +16,14 @@ android {
         versionName = "0.13.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-    // Preview APKs use a separate package so they can be installed alongside the
-    // existing production app without replacing it or touching its private data.
-    // They are debug-signed and are not production/update-compatible releases.
+    // Each preview identity is intentionally unique. The previous .preview APKs
+    // were signed with ephemeral CI debug keys, so Android cannot update them.
+    // A new package ID avoids both signature-update conflicts and data-destructive
+    // uninstall instructions for an existing installation.
     buildTypes {
         getByName("debug") {
-            applicationIdSuffix = ".preview"
-            versionNameSuffix = "-preview"
+            applicationIdSuffix = ".preview2"
+            versionNameSuffix = "-preview2"
         }
         getByName("release") {
             isMinifyEnabled = false
