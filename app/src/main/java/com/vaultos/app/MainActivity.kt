@@ -281,50 +281,121 @@ private fun VaultApp(activity: MainActivity, repository: VaultRepository, resume
     LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it); message = null } }
 
     MaterialTheme(colorScheme = darkColorScheme(
-        primary = Color(0xFFA8D7BE), secondary = Color(0xFFB4C7E2),
-        background = Color(0xFF101411), surface = Color(0xFF171D19),
-        surfaceVariant = Color(0xFF252E28), onSurface = Color(0xFFE9EFEA)
+        primary = Color(0xFFA8D8B9),
+        onPrimary = Color(0xFF14251B),
+        secondary = Color(0xFFB4C7E2),
+        background = Color(0xFF101612),
+        surface = Color(0xFF101612),
+        surfaceVariant = Color(0xFF202B23),
+        onSurface = Color(0xFFE8F0E9),
+        onSurfaceVariant = Color(0xFFAAB8AD),
+        outline = Color(0xFF344137),
+        outlineVariant = Color(0xFF344137)
     )) {
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Column { Text("VaultOS", fontWeight = FontWeight.Bold); Text("Personal library", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
-                    actions = {
-                        IconButton(onClick = { activity.startActivity(Intent(activity, ClipboardHistoryActivity::class.java)) }) { Icon(Icons.Default.History, "Clipboard history") }
-                        IconButton(onClick = { if (searchMode) query = ""; searchMode = !searchMode }) { Icon(Icons.Default.Search, "Search") }
+                    title = {
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(
+                                when (page) {
+                                    Page.Incoming -> "Library"
+                                    Page.Collections -> "Collections"
+                                    Page.Files -> "Browse"
+                                    Page.Settings -> "Settings"
+                                    Page.Usb -> "USB / OTG"
+                                    Page.Apps -> "Installed apps"
+                                    Page.More -> "More"
+                                    Page.Home -> "VaultOS"
+                                },
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                when (page) {
+                                    Page.Incoming -> "Your saved digital things"
+                                    Page.Collections -> "Your own ways to organize"
+                                    Page.Files -> "Explore without importing"
+                                    Page.Settings -> "Privacy and preservation"
+                                    Page.Usb -> "Connected storage"
+                                    Page.Apps -> "Packages on this device"
+                                    Page.More -> "VaultOS tools"
+                                    Page.Home -> "Private personal library"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0B0D10))
+                    actions = {
+                        if (page == Page.Files) {
+                            IconButton(onClick = { page = Page.Usb }) {
+                                Icon(Icons.Default.Usb, contentDescription = "USB and OTG")
+                            }
+                        }
+                        if (page == Page.Settings) {
+                            IconButton(onClick = { page = Page.Apps }) {
+                                Icon(Icons.Default.Android, contentDescription = "Installed apps and APKs")
+                            }
+                        }
+                        IconButton(onClick = { activity.startActivity(Intent(activity, ClipboardHistoryActivity::class.java)) }) {
+                            Icon(Icons.Default.History, contentDescription = "Clipboard history")
+                        }
+                        IconButton(onClick = { if (searchMode) query = ""; searchMode = !searchMode }) {
+                            Icon(Icons.Default.Search, contentDescription = if (searchMode) "Clear search" else "Search library")
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        titleContentColor = MaterialTheme.colorScheme.onSurface
+                    )
                 )
             },
             floatingActionButton = {
                 ExtendedFloatingActionButton(
                     onClick = { showCaptureSheet = true },
                     icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                    text = { Text("Save") }
+                    text = { Text("Save") },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
                 )
             },
             bottomBar = {
-                NavigationBar(containerColor = Color(0xFF11151A)) {
-                    listOf(Page.Incoming, Page.Files, Page.Collections, Page.Settings).forEach { p ->
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                ) {
+                    listOf(Page.Incoming, Page.Collections, Page.Files, Page.Settings).forEach { p ->
                         val icon = when (p) {
-                            Page.Home -> Icons.Default.Home
-                            Page.Incoming -> Icons.Default.Inbox
-                            Page.Files -> Icons.Default.Folder
-                            Page.Collections -> Icons.Default.Bookmarks
-                            Page.Apps -> Icons.Default.Android
+                            Page.Incoming -> Icons.Default.Inventory2
+                            Page.Collections -> Icons.Default.CollectionsBookmark
+                            Page.Files -> Icons.Default.FolderOpen
                             Page.Settings -> Icons.Default.Settings
-                            Page.Usb -> Icons.Default.Usb
-                            Page.More -> Icons.Default.MoreHoriz
+                            else -> Icons.Default.MoreHoriz
                         }
-                        val selected = page == p
-                        NavigationBarItem(selected = selected, onClick = { page = p }, icon = { Icon(icon, p.label) }, label = { Text(p.label) })
+                        val selected = when (p) {
+                            Page.Files -> page == Page.Files || page == Page.Usb
+                            Page.Settings -> page == Page.Settings || page == Page.Apps || page == Page.More
+                            else -> page == p
+                        }
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = { page = p },
+                            icon = { Icon(icon, contentDescription = p.label) },
+                            label = { Text(p.label) },
+                            alwaysShowLabel = true
+                        )
                     }
                 }
             },
-            containerColor = Color(0xFF0B0D10),
+            containerColor = MaterialTheme.colorScheme.surface,
             snackbarHost = { SnackbarHost(snackbar) }
         ) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp).animateContentSize()) {
+            Column(
+                Modifier.fillMaxSize()
+                    .padding(padding)
+                    .padding(horizontal = 20.dp)
+                    .animateContentSize()
+            ) {
                 if (searchMode) {
                     OutlinedTextField(
                         value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
@@ -852,41 +923,88 @@ private fun QuickTile(
     onCapture: () -> Unit
 ) {
     var filter by remember { mutableStateOf("All") }
-    val visibleItems = remember(items, filter) {
+    val savedItems = remember(items) {
+        items.filter { item ->
+            item.isArchived ||
+                item.itemType.equals("LINK", ignoreCase = true) ||
+                item.itemType.equals("NOTE", ignoreCase = true) ||
+                (item.itemType.equals("TEXT", ignoreCase = true) &&
+                    item.preservationState.equals("PRIVATE_COPY", ignoreCase = true))
+        }
+    }
+    val filters = listOf("All", "Files", "Links", "Text", "Notes", "Pinned")
+    val visibleItems = remember(savedItems, filter) {
         when (filter) {
-            "Saved" -> items.filter { it.isArchived }
-            "On device" -> items.filter { !it.isArchived }
-            "Pinned" -> items.filter { it.isPinned }
-            else -> items
+            "Files" -> savedItems.filter { it.itemType.equals("FILE", true) }
+            "Links" -> savedItems.filter { it.itemType.equals("LINK", true) }
+            "Text" -> savedItems.filter { it.itemType.equals("TEXT", true) }
+            "Notes" -> savedItems.filter { it.itemType.equals("NOTE", true) }
+            "Pinned" -> savedItems.filter { it.isPinned }
+            else -> savedItems
         }
     }
 
     Column(Modifier.fillMaxSize()) {
         Column(
-            Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Text("Your library", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-            Text("Things you choose to keep, in one place.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Saved items", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+            Text(
+                "${savedItems.size} ${if (savedItems.size == 1) "item" else "items"} kept in your private library",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
-            items(listOf("All", "Saved", "On device", "Pinned")) { option ->
-                FilterChip(selected = filter == option, onClick = { filter = option }, label = { Text(option) })
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(bottom = 14.dp)
+        ) {
+            items(filters) { option ->
+                val selected = filter == option
+                FilterChip(
+                    selected = selected,
+                    onClick = { filter = option },
+                    label = { Text(option) },
+                    leadingIcon = if (selected) {
+                        { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                    } else null
+                )
             }
         }
         when {
-            items.isEmpty() -> {
-                EmptyState("Your library is empty", "Save something from another app, paste your clipboard, or import a file.")
-                FilledTonalButton(onClick = onCapture, modifier = Modifier.align(Alignment.Start)) { Text("Save your first item") }
+            savedItems.isEmpty() -> {
+                EmptyState(
+                    "Your library starts here",
+                    "Save a file, keep a link, capture text, or write a note. Device browsing never adds items here by itself."
+                )
+                FilledTonalButton(
+                    onClick = onCapture,
+                    modifier = Modifier.align(Alignment.Start)
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Save your first item")
+                }
             }
-            visibleItems.isEmpty() -> EmptyState("Nothing in this view", "Try another filter to see more of your library.")
+            visibleItems.isEmpty() -> {
+                EmptyState(
+                    "No ${filter.lowercase()} yet",
+                    "Choose another filter, or save something new to your library."
+                )
+                TextButton(onClick = { filter = "All" }) { Text("Show all saved items") }
+            }
             else -> LazyColumn(
                 Modifier.weight(1f),
-                contentPadding = PaddingValues(bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(0.dp)
+                contentPadding = PaddingValues(bottom = 104.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 items(visibleItems, key = { it.id }) { item ->
-                    ItemRow(item, onClick = { onItem(item) }, onPin = { onPin(item, !item.isPinned) })
+                    ItemRow(
+                        item,
+                        onClick = { onItem(item) },
+                        onPin = { onPin(item, !item.isPinned) }
+                    )
                 }
             }
         }
@@ -907,7 +1025,14 @@ private fun ItemRow(item: VaultItem, onClick: () -> Unit, onPin: (() -> Unit)? =
             ) { FileThumbnail(item) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
-                Text("${item.category} · ${formatBytes(item.sizeBytes)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val typeLabel = when (item.itemType.uppercase(Locale.ROOT)) {
+                    "FILE" -> item.fileFamily?.replace('_', ' ') ?: item.category
+                    "TEXT" -> "Text"
+                    "LINK" -> "Link"
+                    "NOTE" -> "Note"
+                    else -> item.category
+                }
+                Text("$typeLabel · ${formatBytes(item.sizeBytes)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
                     when (item.preservationState.uppercase()) {
                         "PRIVATE_COPY" -> "Private copy · preserved in VaultOS"
