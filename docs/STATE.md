@@ -324,3 +324,15 @@ VaultOS is a local-first Android file manager and personal content library. The 
 - Added regression coverage for valid archived records, missing/null archived digests, and hash-optional index-only references.
 - The previous PR-head run #576 passed JVM tests and lint, but its API 34 instrumentation job executed zero tests: the emulator went offline and adb install-multiple timed out after 360 seconds. Diagnostics were captured in artifact 15257416307 from run 46127616036. Treat that as an emulator/runner failure, not an instrumentation pass or an application assertion failure.
 - Release signing remains disabled and public APK distribution remains paused pending verified replacement-key lineage and in-place update/data-preservation acceptance. No signing material was read or changed.
+
+
+## Session 20 — product reset and Library experience (2026-12-07)
+
+- Reconfirmed `main` is the only branch. Baseline before this slice: `d3bcdf63b214cfce3aa9311fa613e94abb57ea6b`.
+- Added `docs/RESET-AND-DELIVERY-PLAN.md` as the active product contract and staged delivery plan. It preserves the Capture → Preserve → Retrieve → Recover → Connect → Intelligence sequence, defines Library vs Browse, and sets explicit no-data-loss, test and release gates.
+- Updated README to describe the actual 0.13.8 development baseline and link the north star and reset plan; removed the misleading 0.13.0 release claim.
+- Reworked the Library's first screen into a deliberate saved-content home: clear product promise, visible saved-item count, direct Save action, collection heading and preserved type/pinned filters. Existing item rows, pinning, search, capture sheet and navigation remain in place. No fake/sample data and no database migration.
+- Source commits: plan `46786330d68bebcabf7708ea660b29eff5f4635e`; Library UI `42d8abedae6545617c7289a662debfc86d98e3b0`; README `f14b407e10bd88b321e9e359859782fe7889d2f9`.
+- GitHub Actions push run #781 (`47857284794`) was observed in progress for JVM tests/lint and Android API 34 instrumentation. At this ledger update, neither job had completed; do not claim validation passed until the run is checked again.
+- No APK is being offered from this UX slice. No package ID, signing configuration, schema, archive, or user data was changed.
+- Next: verify CI result; then implement and test the Review queue / capture provenance as a complete workflow, followed by item viewers and recovery acceptance. Physical Redmi acceptance and update-lineage proof remain release blockers.
