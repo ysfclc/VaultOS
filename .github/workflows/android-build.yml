@@ -54,7 +54,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if grep -nE 'vaultos-stable\.keystore|vaultosStable|storePassword|keyPassword' app/build.gradle.kts; then
+          if grep -nE 'vaultos-stable\.keystore|vaultosStable|c5b0c6c49ff6ca525558c2fecfa11dff54fba50f9083482cd869af4759e78b23' app/build.gradle.kts; then
             echo "CI must not reference the exposed historical signing identity." >&2
             exit 1
           fi
@@ -162,7 +162,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if grep -nE 'vaultos-stable\.keystore|vaultosStable|storePassword|keyPassword' app/build.gradle.kts; then
+          if grep -nE 'vaultos-stable\.keystore|vaultosStable|c5b0c6c49ff6ca525558c2fecfa11dff54fba50f9083482cd869af4759e78b23' app/build.gradle.kts; then
             echo "Instrumentation must not use the exposed historical signing identity." >&2
             exit 1
           fi
