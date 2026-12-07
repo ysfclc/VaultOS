@@ -40,7 +40,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -54,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.vaultos.app.ui.theme.VaultTheme
 import com.vaultos.app.data.ClipboardHistoryEntry
 import com.vaultos.app.storage.ClipboardHistoryRepository
 import com.vaultos.app.storage.resolveArchivedVaultFile
@@ -80,11 +80,7 @@ private fun ClipboardHistoryScreen(activity: ClipboardHistoryActivity) {
     var clearDialog by remember { mutableStateOf(false) }
     val entries by remember(query) { if (query.isBlank()) repository.observe() else repository.search(query) }
         .collectAsState(initial = emptyList())
-    MaterialTheme(colorScheme = darkColorScheme(
-        primary = Color(0xFF9AE6C1), secondary = Color(0xFF8DBBFF),
-        background = Color(0xFF0B0D10), surface = Color(0xFF14181E),
-        surfaceVariant = Color(0xFF20262E), onSurface = Color(0xFFEAF0F4)
-    )) {
+    VaultTheme {
         Scaffold(
             topBar = {
                 TopAppBar(
@@ -95,7 +91,7 @@ private fun ClipboardHistoryScreen(activity: ClipboardHistoryActivity) {
                     actions = { TextButton(onClick = { clearDialog = true }) { Text("Clear") } }
                 )
             },
-            containerColor = Color(0xFF0B0D10)
+            containerColor = MaterialTheme.colorScheme.surface
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 14.dp)) {
                 OutlinedTextField(
@@ -143,7 +139,7 @@ private fun ClipboardEntryCard(
     var status by remember(entry.id) { mutableStateOf<String?>(null) }
     var fullText by remember(entry.id) { mutableStateOf<String?>(null) }
     var isExpanded by remember(entry.id) { mutableStateOf(false) }
-    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF151B22))) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.fillMaxWidth().padding(12.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (entry.contentType == "text") "TEXT" else "FILE", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)

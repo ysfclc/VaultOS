@@ -91,7 +91,7 @@ jobs:
 
   signing-key-audit:
     name: Audit configured VaultOS keystore (manual dispatch only)
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/product/consolidated-data-rescue-20261127')
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

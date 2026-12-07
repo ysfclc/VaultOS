@@ -63,6 +63,8 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.vaultos.app.ui.theme.VaultSemantic
+import com.vaultos.app.ui.theme.VaultTheme
 import com.vaultos.app.viewer.source.ContentSourceResolution
 import com.vaultos.app.viewer.source.ExternalHandoffResult
 import com.vaultos.app.viewer.source.ExternalUriResult
@@ -242,6 +244,13 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private fun VaultItem.isSavedLibraryItem(): Boolean =
+    isArchived ||
+        itemType.equals("LINK", ignoreCase = true) ||
+        itemType.equals("NOTE", ignoreCase = true) ||
+        (itemType.equals("TEXT", ignoreCase = true) &&
+            preservationState.equals("PRIVATE_COPY", ignoreCase = true))
+
 private enum class Page(val label: String) { Home("Home"), Incoming("Library"), Files("Browse"), Collections("Collections"), More("More"), Usb("USB"), Apps("Apps"), Settings("Settings") }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -258,9 +267,18 @@ private fun VaultApp(activity: MainActivity, repository: VaultRepository, resume
     LaunchedEffect(query) { delay(250); activeSearchQuery = query.trim() }
     var searchMode by remember { mutableStateOf(false) }
     var showCaptureSheet by remember { mutableStateOf(false) }
+    var showTextDialog by remember { mutableStateOf(false) }
+    var showLinkDialog by remember { mutableStateOf(false) }
+    var showNoteDialog by remember { mutableStateOf(false) }
+    var textDraft by remember { mutableStateOf("") }
+    var linkUrlDraft by remember { mutableStateOf("") }
+    var linkTitleDraft by remember { mutableStateOf("") }
+    var noteTitleDraft by remember { mutableStateOf("") }
+    var noteBodyDraft by remember { mutableStateOf("") }
     var showItem by remember { mutableStateOf<VaultItem?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     val searchItems by remember(activeSearchQuery) { if (activeSearchQuery.isBlank()) flowOf(emptyList()) else dao.search(activeSearchQuery) }.collectAsState(initial = emptyList())
+    val librarySearchItems = remember(searchItems) { searchItems.filter { it.isSavedLibraryItem() } }
     val uiScope = rememberCoroutineScope()
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         uris.forEach { uri -> activity.lifecycleScope.launch {
@@ -280,18 +298,7 @@ private fun VaultApp(activity: MainActivity, repository: VaultRepository, resume
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it); message = null } }
 
-    MaterialTheme(colorScheme = darkColorScheme(
-        primary = Color(0xFFA8D8B9),
-        onPrimary = Color(0xFF14251B),
-        secondary = Color(0xFFB4C7E2),
-        background = Color(0xFF101612),
-        surface = Color(0xFF101612),
-        surfaceVariant = Color(0xFF202B23),
-        onSurface = Color(0xFFE8F0E9),
-        onSurfaceVariant = Color(0xFFAAB8AD),
-        outline = Color(0xFF344137),
-        outlineVariant = Color(0xFF344137)
-    )) {
+    VaultTheme {
         Scaffold(
             topBar = {
                 TopAppBar(
@@ -419,7 +426,7 @@ private fun VaultApp(activity: MainActivity, repository: VaultRepository, resume
                             "Search your library",
                             "Search file names, full text, tags and extracted metadata. Results stay on this device."
                         )
-                        searchItems.isEmpty() -> EmptyState(
+                        librarySearchItems.isEmpty() -> EmptyState(
                             "No matches found",
                             "Try another file name, phrase, tag or metadata term."
                         )
@@ -434,7 +441,7 @@ private fun VaultApp(activity: MainActivity, repository: VaultRepository, resume
                             ) {
                                 Text("Search results", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    "${searchItems.size} MATCHES",
+                                    "${librarySearchItems.size} MATCHES",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -444,7 +451,7 @@ private fun VaultApp(activity: MainActivity, repository: VaultRepository, resume
                                 verticalArrangement = Arrangement.spacedBy(7.dp),
                                 contentPadding = PaddingValues(bottom = 12.dp)
                             ) {
-                                items(searchItems, key = { it.id }) { item ->
+                                items(librarySearchItems, key = { it.id }) { item ->
                                     ItemRow(
                                         item,
                                         onClick = { showItem = item },
@@ -518,8 +525,155 @@ private fun VaultApp(activity: MainActivity, repository: VaultRepository, resume
                             importLauncher.launch(arrayOf("*/*"))
                         }
                     )
+                    ListItem(
+                        headlineContent = { Text("Save text") },
+                        supportingContent = { Text("Preserve exact text you enter") },
+                        leadingContent = { Icon(Icons.Default.TextSnippet, contentDescription = null) },
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            showCaptureSheet = false
+                            textDraft = ""
+                            showTextDialog = true
+                        }
+                    )
+                    ListItem(
+                        headlineContent = { Text("Save a link") },
+                        supportingContent = { Text("Keep a URL with an optional title") },
+                        leadingContent = { Icon(Icons.Default.Link, contentDescription = null) },
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            showCaptureSheet = false
+                            linkUrlDraft = ""
+                            linkTitleDraft = ""
+                            showLinkDialog = true
+                        }
+                    )
+                    ListItem(
+                        headlineContent = { Text("New note") },
+                        supportingContent = { Text("Write something intentionally in VaultOS") },
+                        leadingContent = { Icon(Icons.Default.NoteAdd, contentDescription = null) },
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            showCaptureSheet = false
+                            noteTitleDraft = ""
+                            noteBodyDraft = ""
+                            showNoteDialog = true
+                        }
+                    )
                 }
             }
+        }
+
+        if (showTextDialog) {
+            AlertDialog(
+                onDismissRequest = { showTextDialog = false },
+                title = { Text("Save text") },
+                text = {
+                    OutlinedTextField(
+                        value = textDraft,
+                        onValueChange = { textDraft = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Text to preserve") },
+                        minLines = 5,
+                        maxLines = 10
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = textDraft.isNotBlank(),
+                        onClick = {
+                            val payload = textDraft
+                            showTextDialog = false
+                            uiScope.launch {
+                                runCatching { repository.saveText(payload, "Manual text capture") }
+                                    .onSuccess { message = "Text saved to your library" }
+                                    .onFailure { message = it.message ?: "Couldn't save text" }
+                            }
+                        }
+                    ) { Text("Save text") }
+                },
+                dismissButton = { TextButton(onClick = { showTextDialog = false }) { Text("Cancel") } }
+            )
+        }
+
+        if (showLinkDialog) {
+            AlertDialog(
+                onDismissRequest = { showLinkDialog = false },
+                title = { Text("Save a link") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = linkUrlDraft,
+                            onValueChange = { linkUrlDraft = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("URL") },
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = linkTitleDraft,
+                            onValueChange = { linkTitleDraft = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Title (optional)") },
+                            singleLine = true
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = linkUrlDraft.isNotBlank(),
+                        onClick = {
+                            val url = linkUrlDraft.trim()
+                            val title = linkTitleDraft
+                            showLinkDialog = false
+                            uiScope.launch {
+                                runCatching { repository.saveLink(url, title, "Manual link capture") }
+                                    .onSuccess { message = "Link saved to your library" }
+                                    .onFailure { message = it.message ?: "Couldn't save this link" }
+                            }
+                        }
+                    ) { Text("Save link") }
+                },
+                dismissButton = { TextButton(onClick = { showLinkDialog = false }) { Text("Cancel") } }
+            )
+        }
+
+        if (showNoteDialog) {
+            AlertDialog(
+                onDismissRequest = { showNoteDialog = false },
+                title = { Text("New note") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = noteTitleDraft,
+                            onValueChange = { noteTitleDraft = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Title") },
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = noteBodyDraft,
+                            onValueChange = { noteBodyDraft = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Write your note") },
+                            minLines = 4,
+                            maxLines = 8
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = noteTitleDraft.isNotBlank(),
+                        onClick = {
+                            val title = noteTitleDraft
+                            val body = noteBodyDraft
+                            showNoteDialog = false
+                            uiScope.launch {
+                                runCatching { repository.createNote(title, body, "Manual note") }
+                                    .onSuccess { message = "Note saved to your library" }
+                                    .onFailure { message = it.message ?: "Couldn't save this note" }
+                            }
+                        }
+                    ) { Text("Create note") }
+                },
+                dismissButton = { TextButton(onClick = { showNoteDialog = false }) { Text("Cancel") } }
+            )
         }
 
         showItem?.let { item ->
@@ -570,11 +724,11 @@ private fun VaultApp(activity: MainActivity, repository: VaultRepository, resume
                         if (isText) Text(item.textContent?.take(3000).orEmpty().ifBlank { "Text content is preserved in the original file." }, maxLines = 16, overflow = TextOverflow.Ellipsis)
                         else if (viewerRoute != ViewerRoute.IMAGE) Text(item.archivedPath ?: item.originalUri ?: "Indexed item", maxLines = 3, overflow = TextOverflow.Ellipsis)
                         if (isText && item.sizeBytes > 3000) Text("The complete ${item.sizeBytes} byte original is preserved. Copy reads the full file only when requested.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        HorizontalDivider(color = Color(0xFF303943))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         ItemOrganizerSection(dao, item, uiScope)
-                        HorizontalDivider(color = Color(0xFF303943))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         ItemMetadataSection(activity, dao, item, uiScope, onMessage = { message = it })
-        HorizontalDivider(color = Color(0xFF303943))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         ItemRelatedSection(dao, item, onItem = { showItem = it })
                     }
                 },
@@ -653,7 +807,7 @@ private fun HomePage(
     ) {
         Spacer(Modifier.height(2.dp))
         Card(
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF18271F)),
+            colors = CardDefaults.cardColors(containerColor = VaultSemantic.colors.raisedSurface),
             shape = RoundedCornerShape(24.dp)
         ) {
             Column(
@@ -668,18 +822,18 @@ private fun HomePage(
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             "YOUR PERSONAL FILE SYSTEM",
-                            color = Color(0xFF9AE6C1),
+                            color = MaterialTheme.colorScheme.primary,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             "One place for everything you keep",
-                            color = Color(0xFFB8C9BE),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.labelSmall
                         )
                     }
                     Surface(
-                        color = Color(0xFF254334),
+                        color = MaterialTheme.colorScheme.primaryContainer,
                         shape = RoundedCornerShape(50.dp)
                     ) {
                         Row(
@@ -687,8 +841,8 @@ private fun HomePage(
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.Shield, null, tint = Color(0xFF9AE6C1), modifier = Modifier.size(13.dp))
-                            Text("ON DEVICE", color = Color(0xFFC9F3D9), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            Icon(Icons.Default.Shield, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
+                            Text("ON DEVICE", color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -701,9 +855,9 @@ private fun HomePage(
                 Text(
                     "Capture what matters, keep your original folders intact, and find it again from one library.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFC4D2C9)
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-                HorizontalDivider(color = Color(0xFF385344))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -731,21 +885,21 @@ private fun HomePage(
 
         Card(
             Modifier.fillMaxWidth().clickable(onClick = onUsb),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF18251F)),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
             shape = RoundedCornerShape(18.dp)
         ) {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-                Icon(Icons.Default.Usb, null, tint = Color(0xFF9AE6C1), modifier = Modifier.size(30.dp))
+                Icon(Icons.Default.Usb, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text("USB / OTG drive", fontWeight = FontWeight.SemiBold)
                     Text("Detect a connected flash drive, diagnose connection, or import a folder safely.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Icon(Icons.Default.ChevronRight, null, tint = Color(0xFF9AE6C1))
+                Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.primary)
             }
         }
         if (!permissionGranted) {
             Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF17232E)),
+                colors = CardDefaults.cardColors(containerColor = VaultSemantic.colors.infoContainer),
                 shape = RoundedCornerShape(18.dp)
             ) {
                 Row(
@@ -754,10 +908,10 @@ private fun HomePage(
                     horizontalArrangement = Arrangement.spacedBy(11.dp)
                 ) {
                     Box(
-                        Modifier.size(42.dp).background(Color(0xFF21374A), RoundedCornerShape(13.dp)),
+                        Modifier.size(42.dp).background(VaultSemantic.colors.infoContainer, RoundedCornerShape(13.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Default.FolderOpen, null, tint = Color(0xFF8DBBFF), modifier = Modifier.size(23.dp))
+                        Icon(Icons.Default.FolderOpen, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(23.dp))
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text("Connect your device library", fontWeight = FontWeight.SemiBold)
@@ -823,7 +977,7 @@ private fun MorePage(onApps: () -> Unit, onSettings: () -> Unit) {
         )
         Card(
             Modifier.fillMaxWidth().clickable(onClick = onApps),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF151A20)),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
             shape = RoundedCornerShape(18.dp)
         ) {
             Row(
@@ -831,7 +985,7 @@ private fun MorePage(onApps: () -> Unit, onSettings: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Icon(Icons.Default.Android, null, tint = Color(0xFF9AE6C1), modifier = Modifier.size(30.dp))
+                Icon(Icons.Default.Android, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text("Installed apps & APKs", fontWeight = FontWeight.SemiBold)
                     Text(
@@ -845,7 +999,7 @@ private fun MorePage(onApps: () -> Unit, onSettings: () -> Unit) {
         }
         Card(
             Modifier.fillMaxWidth().clickable(onClick = onSettings),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF151A20)),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
             shape = RoundedCornerShape(18.dp)
         ) {
             Row(
@@ -853,7 +1007,7 @@ private fun MorePage(onApps: () -> Unit, onSettings: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Icon(Icons.Default.Settings, null, tint = Color(0xFF8DBBFF), modifier = Modifier.size(30.dp))
+                Icon(Icons.Default.Settings, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(30.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text("Settings & permissions", fontWeight = FontWeight.SemiBold)
                     Text(
@@ -878,7 +1032,7 @@ private fun Metric(label: String, value: String, modifier: Modifier = Modifier) 
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        Text(label, style = MaterialTheme.typography.labelSmall, color = Color(0xFFB8C9BE), maxLines = 1)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
 }
 
@@ -892,7 +1046,7 @@ private fun QuickTile(
 ) {
     Card(
         modifier = modifier.heightIn(min = 112.dp).clickable(onClick = action),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF171E26)),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         shape = RoundedCornerShape(17.dp)
     ) {
         Column(
@@ -901,9 +1055,9 @@ private fun QuickTile(
             verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             Box(
-                Modifier.size(38.dp).background(Color(0xFF24352E), RoundedCornerShape(12.dp)),
+                Modifier.size(38.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
-            ) { Icon(icon, null, tint = Color(0xFF9AE6C1), modifier = Modifier.size(19.dp)) }
+            ) { Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp)) }
             Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
             Text(
                 detail,
@@ -923,15 +1077,7 @@ private fun QuickTile(
     onCapture: () -> Unit
 ) {
     var filter by remember { mutableStateOf("All") }
-    val savedItems = remember(items) {
-        items.filter { item ->
-            item.isArchived ||
-                item.itemType.equals("LINK", ignoreCase = true) ||
-                item.itemType.equals("NOTE", ignoreCase = true) ||
-                (item.itemType.equals("TEXT", ignoreCase = true) &&
-                    item.preservationState.equals("PRIVATE_COPY", ignoreCase = true))
-        }
-    }
+    val savedItems = remember(items) { items.filter { it.isSavedLibraryItem() } }
     val filters = listOf("All", "Files", "Links", "Text", "Notes", "Pinned")
     val visibleItems = remember(savedItems, filter) {
         when (filter) {
@@ -1123,45 +1269,45 @@ private fun CollectionsPage(
                     FilledTonalButton(onClick = { showCreateCollection = true }) { Icon(Icons.Default.CreateNewFolder, null); Spacer(Modifier.width(6.dp)); Text("New") }
                 }
                 LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 14.dp)) {
-                    item { Text("SMART CATEGORIES", color = Color(0xFF9AE6C1), style = MaterialTheme.typography.labelMedium) }
+                    item { Text("SMART CATEGORIES", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium) }
                     val groups = items.groupingBy { it.category }.eachCount().toList().sortedByDescending { it.second }
                     if (groups.isEmpty()) item { Text("No indexed items yet", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     items(groups, key = { "category-${it.first}" }) { (name, total) ->
-                        Card(Modifier.fillMaxWidth().clickable { onCategory(name) }, colors = CardDefaults.cardColors(containerColor = Color(0xFF151A20))) {
+                        Card(Modifier.fillMaxWidth().clickable { onCategory(name) }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Folder, null, tint = Color(0xFF9AE6C1)); Text(name, Modifier.weight(1f).padding(start = 12.dp)); Text(total.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Icon(Icons.Default.Folder, null, tint = MaterialTheme.colorScheme.primary); Text(name, Modifier.weight(1f).padding(start = 12.dp)); Text(total.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
-                    item { Spacer(Modifier.height(8.dp)); Text("YOUR COLLECTIONS", color = Color(0xFF9AE6C1), style = MaterialTheme.typography.labelMedium) }
+                    item { Spacer(Modifier.height(8.dp)); Text("YOUR COLLECTIONS", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium) }
                     if (collections.isEmpty()) item { Text("Create a collection, then add items from their detail view.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     items(collections, key = { "collection-${it.id}" }) { collection ->
-                        Card(Modifier.fillMaxWidth().clickable { selectedCollectionId = collection.id }, colors = CardDefaults.cardColors(containerColor = Color(0xFF151A20))) {
+                        Card(Modifier.fillMaxWidth().clickable { selectedCollectionId = collection.id }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.CollectionsBookmark, null, tint = Color(0xFF8DBBFF)); Text(collection.name, Modifier.weight(1f).padding(start = 12.dp)); IconButton(onClick = { scope.launch { dao.deleteCollection(collection.id); onMessage("Collection deleted") } }) { Icon(Icons.Default.DeleteOutline, "Delete collection") }; Icon(Icons.Default.ChevronRight, null)
+                                Icon(Icons.Default.CollectionsBookmark, null, tint = MaterialTheme.colorScheme.secondary); Text(collection.name, Modifier.weight(1f).padding(start = 12.dp)); IconButton(onClick = { scope.launch { dao.deleteCollection(collection.id); onMessage("Collection deleted") } }) { Icon(Icons.Default.DeleteOutline, "Delete collection") }; Icon(Icons.Default.ChevronRight, null)
                             }
                         }
                     }
-                    item { Spacer(Modifier.height(8.dp)); Text("TAGS", color = Color(0xFF9AE6C1), style = MaterialTheme.typography.labelMedium) }
+                    item { Spacer(Modifier.height(8.dp)); Text("TAGS", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium) }
                     if (tags.isEmpty()) item { Text("Add tags from an item’s detail view.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     items(tags, key = { "tag-${it.id}" }) { tag ->
-                        Card(Modifier.fillMaxWidth().clickable { onTag(tag.name) }, colors = CardDefaults.cardColors(containerColor = Color(0xFF151A20))) {
+                        Card(Modifier.fillMaxWidth().clickable { onTag(tag.name) }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.Tag, null); Text(tag.name, Modifier.weight(1f).padding(start = 10.dp)); IconButton(onClick = { scope.launch { dao.deleteTag(tag.id); onMessage("Tag deleted") } }) { Icon(Icons.Default.DeleteOutline, "Delete tag") }; Icon(Icons.Default.ChevronRight, null) }
                         }
                     }
-                    item { Spacer(Modifier.height(8.dp)); Text("SAVED SEARCHES", color = Color(0xFF9AE6C1), style = MaterialTheme.typography.labelMedium) }
+                    item { Spacer(Modifier.height(8.dp)); Text("SAVED SEARCHES", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium) }
                     if (savedSearches.isEmpty()) item { Text("Save a search from the search bar to keep it here.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     items(savedSearches, key = { "search-${it.id}" }) { saved ->
-                        Card(Modifier.fillMaxWidth().clickable { onSavedSearch(saved.query) }, colors = CardDefaults.cardColors(containerColor = Color(0xFF151A20))) {
+                        Card(Modifier.fillMaxWidth().clickable { onSavedSearch(saved.query) }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.Bookmark, null); Column(Modifier.weight(1f).padding(horizontal = 10.dp)) { Text(saved.name); Text(saved.query, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }; IconButton(onClick = { scope.launch { dao.deleteSavedSearch(saved.id); onMessage("Saved search deleted") } }) { Icon(Icons.Default.DeleteOutline, "Delete saved search") }; Icon(Icons.Default.ChevronRight, null) }
                         }
                     }
-                    item { Spacer(Modifier.height(8.dp)); Text("DUPLICATE GROUPS", color = Color(0xFF9AE6C1), style = MaterialTheme.typography.labelMedium) }
+                    item { Spacer(Modifier.height(8.dp)); Text("DUPLICATE GROUPS", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium) }
                     if (duplicateGroups.isEmpty()) item { Text("No duplicate content groups found in the indexed library.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     items(duplicateGroups, key = { "duplicate-${it.hash}" }) { group ->
-                        Card(Modifier.fillMaxWidth().clickable { selectedDuplicateHash = group.hash }, colors = CardDefaults.cardColors(containerColor = Color(0xFF151A20))) {
+                        Card(Modifier.fillMaxWidth().clickable { selectedDuplicateHash = group.hash }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.ContentCopy, null, tint = Color(0xFFFFC477)); Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Text("${group.itemCount} identical files"); Text("${group.hash.take(16)}…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }; Text(formatBytes(group.totalBytes))
+                                Icon(Icons.Default.ContentCopy, null, tint = VaultSemantic.colors.warning); Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Text("${group.itemCount} identical files"); Text("${group.hash.take(16)}…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }; Text(formatBytes(group.totalBytes))
                             }
                         }
                     }
@@ -1206,7 +1352,7 @@ private fun ItemOrganizerSection(dao: VaultDao, item: VaultItem, scope: Coroutin
     val assignedCollections by dao.observeCollectionsForItem(item.id).collectAsState(initial = emptyList())
     var newTag by remember(item.id) { mutableStateOf("") }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("TAGS", style = MaterialTheme.typography.labelMedium, color = Color(0xFF9AE6C1))
+        Text("TAGS", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         if (tags.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(tags, key = { it.id }) { tag ->
                 FilterChip(
@@ -1228,7 +1374,7 @@ private fun ItemOrganizerSection(dao: VaultDao, item: VaultItem, scope: Coroutin
                 }
             }) { Icon(Icons.Default.AddCircle, "Add tag") }
         }
-        Text("COLLECTIONS", style = MaterialTheme.typography.labelMedium, color = Color(0xFF9AE6C1))
+        Text("COLLECTIONS", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         if (collections.isEmpty()) Text("Create a collection in the Collections tab.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         else LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(collections, key = { it.id }) { collection ->
@@ -1253,7 +1399,7 @@ private fun ItemMetadataSection(
     val metadata by dao.observeMetadata(item.id).collectAsState(initial = null)
     var extracting by remember(item.id) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("LOCAL METADATA", style = MaterialTheme.typography.labelMedium, color = Color(0xFF9AE6C1))
+        Text("LOCAL METADATA", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         metadata?.let { meta ->
             meta.title?.let { Text("Title: $it", style = MaterialTheme.typography.bodySmall) }
             meta.author?.let { Text("By: $it", style = MaterialTheme.typography.bodySmall) }
@@ -1282,7 +1428,7 @@ private fun ItemMetadataSection(
 private fun ItemRelatedSection(dao: VaultDao, item: VaultItem, onItem: (VaultItem) -> Unit) {
     val related by dao.observeRelatedItems(item.id).collectAsState(initial = emptyList())
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("RELATED ITEMS", style = MaterialTheme.typography.labelMedium, color = Color(0xFF9AE6C1))
+        Text("RELATED ITEMS", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         Text("Files with the same category, tags or collection", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (related.isEmpty()) Text("No related files found yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         else related.forEach { candidate ->
@@ -1322,7 +1468,7 @@ private fun TrashPage(activity: MainActivity, repository: VaultRepository, items
     if (items.isEmpty()) EmptyState("Recycle Bin is empty", "Archived files you delete from the VaultOS library can be restored here.")
     else LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
         items(items, key = { it.id }) { item ->
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF151A20)), modifier = Modifier.fillMaxWidth()) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(10.dp)) {
                     ItemRow(item.copy(isArchived = true), onClick = { onMessage(item.name + " is in the Recycle Bin") })
                     Text("In Recycle Bin · " + formatBytes(item.sizeBytes), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1492,7 +1638,7 @@ private fun FileBrowserPage(activity: MainActivity, repository: VaultRepository,
                 }
             }
             operationProgress?.let { progress ->
-                Card(Modifier.fillMaxWidth().padding(vertical = 6.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF18251F))) {
+                Card(Modifier.fillMaxWidth().padding(vertical = 6.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                     Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(operationLabel, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
@@ -1520,10 +1666,10 @@ private fun FileBrowserPage(activity: MainActivity, repository: VaultRepository,
                     Card(Modifier.fillMaxWidth().clickable {
                         if (selectedPaths.isNotEmpty()) selectedPaths = if (selected) selectedPaths - file.absolutePath else selectedPaths + file.absolutePath
                         else if (file.isDirectory) current = file else openDeviceFile(activity, file, onMessage)
-                    }, colors = CardDefaults.cardColors(containerColor = if (selected) Color(0xFF20372E) else Color(0xFF151A20))) {
+                    }, colors = CardDefaults.cardColors(containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
                         Row(Modifier.padding(start = 7.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = selected, onCheckedChange = { checked -> selectedPaths = if (checked) selectedPaths + file.absolutePath else selectedPaths - file.absolutePath })
-                            Icon(if (file.isDirectory) Icons.Default.Folder else if (file.extension.equals("zip", true)) Icons.Default.FolderZip else Icons.Default.InsertDriveFile, null, tint = Color(0xFF9AE6C1))
+                            Icon(if (file.isDirectory) Icons.Default.Folder else if (file.extension.equals("zip", true)) Icons.Default.FolderZip else Icons.Default.InsertDriveFile, null, tint = MaterialTheme.colorScheme.primary)
                             Column(Modifier.weight(1f).padding(start = 8.dp)) {
                                 Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(if (file.isDirectory) "Folder" else formatBytes(file.length()) + " · " + file.extension.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1649,7 +1795,7 @@ private fun FileThumbnail(item: VaultItem) {
         ViewerRoute.AUDIO -> Icons.Default.AudioFile
         else -> Icons.Default.Description
     }
-    Icon(icon, null, tint = Color(0xFF9AE6C1))
+    Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
 }
 
 private val thumbnailCache = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 1024L / 12L).toInt().coerceAtLeast(1024)) {
@@ -1894,7 +2040,7 @@ private fun loadAppCatalogue(activity: MainActivity, archivedItems: List<VaultIt
                     else -> "Versions match"
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Android, null, tint = Color(0xFF9AE6C1), modifier = Modifier.size(38.dp))
+                    Icon(Icons.Default.Android, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(38.dp))
                     Column(Modifier.weight(1f).padding(start = 10.dp)) {
                         Text(entry.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(entry.packageName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1924,7 +2070,7 @@ private fun loadAppCatalogue(activity: MainActivity, archivedItems: List<VaultIt
                         }
                     }) { Icon(Icons.Default.Archive, "Archive base and split APKs") }
                 }
-                Divider(color = Color(0xFF252C34))
+                Divider(color = MaterialTheme.colorScheme.outlineVariant)
             }
         }
     }
@@ -1959,14 +2105,14 @@ private fun loadAppCatalogue(activity: MainActivity, archivedItems: List<VaultIt
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("Settings & permissions", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF151A20))) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Device storage access", fontWeight = FontWeight.SemiBold)
                 Text(if (permissionGranted) "Full shared-storage access is enabled. VaultOS can index and monitor readable shared folders." else "Grant all-files access to enable device-wide folder browsing and automatic indexing. Android still protects other apps' private data folders.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Button(onClick = { openStorageSettings(activity) }) { Text(if (permissionGranted) "Review permission" else "Grant all-files access") }
             }
         }
-        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF151A20))) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("APK installation", fontWeight = FontWeight.SemiBold)
                 Text("VaultOS can archive APK packages. Android still controls installation and asks you to approve apps from this source.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1977,7 +2123,7 @@ private fun loadAppCatalogue(activity: MainActivity, archivedItems: List<VaultIt
                 }) { Text("Manage install permission") }
             }
         }
-        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF151A20))) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Capture keyboard", fontWeight = FontWeight.SemiBold)
                 Text("Enable and select VaultOS Capture Keyboard in Android settings. While it is active, clipboard changes can be captured automatically. Gboard cannot be monitored by a separate background app; switch back to Gboard at any time.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -2006,7 +2152,7 @@ private fun loadAppCatalogue(activity: MainActivity, archivedItems: List<VaultIt
                 OutlinedButton(onClick = { activity.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }) { Text("Manage keyboards") }
             }
         }
-        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF151A20))) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Xiaomi background settings", fontWeight = FontWeight.SemiBold)
                 Text(
@@ -2027,7 +2173,7 @@ private fun loadAppCatalogue(activity: MainActivity, archivedItems: List<VaultIt
                 )
             }
         }
-        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF151A20))) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("External backup", fontWeight = FontWeight.SemiBold)
                 Text(if (backupTree == null) "Choose an external folder, USB drive or another SAF-supported destination." else "Backup destination configured.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -2062,7 +2208,7 @@ private fun loadAppCatalogue(activity: MainActivity, archivedItems: List<VaultIt
         var usbRefresh by remember { mutableIntStateOf(0) }
         val usbHostSupported = remember(activity) { UsbOtgDiagnostics.hostSupported(activity) }
         val usbDevices = remember(usbRefresh, activity.resumeRevision) { UsbOtgDiagnostics.attachedDevices(activity) }
-        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF151A20))) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("USB / OTG diagnostics", fontWeight = FontWeight.SemiBold)
                 Text(
@@ -2116,7 +2262,7 @@ private fun loadAppCatalogue(activity: MainActivity, archivedItems: List<VaultIt
                 )
             }
         }
-        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF151A20))) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text("Device library", fontWeight = FontWeight.SemiBold)
                 Text("VaultOS can index existing files so you can find them without moving the originals. New files are added to the library as references by default; they are not copied into the private archive unless you enable the option below.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -2167,9 +2313,9 @@ private fun UsbDiagnosticsPage(activity: MainActivity, repository: VaultReposito
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("USB / OTG diagnostics", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text("Connect your USB-C OTG adapter and flash drive, then refresh detection. This screen tells us whether Android can see the hardware before we investigate file access.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Card(colors = CardDefaults.cardColors(containerColor = if (devices.isEmpty()) Color(0xFF2A2117) else Color(0xFF18251F)), shape = RoundedCornerShape(18.dp)) {
+        Card(colors = CardDefaults.cardColors(containerColor = if (devices.isEmpty()) VaultSemantic.colors.warningContainer else MaterialTheme.colorScheme.surfaceVariant), shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(if (!hostSupported) "USB HOST NOT REPORTED" else if (devices.isEmpty()) "NO USB DEVICE DETECTED" else "${devices.size} USB DEVICE(S) DETECTED", fontWeight = FontWeight.Bold, color = if (devices.isEmpty()) Color(0xFFFFC078) else Color(0xFF9AE6C1))
+                Text(if (!hostSupported) "USB HOST NOT REPORTED" else if (devices.isEmpty()) "NO USB DEVICE DETECTED" else "${devices.size} USB DEVICE(S) DETECTED", fontWeight = FontWeight.Bold, color = if (devices.isEmpty()) VaultSemantic.colors.warning else MaterialTheme.colorScheme.primary)
                 Text(
                     when {
                         !hostSupported -> "Android does not report USB Host support for this phone. We need to verify the device/ROM capability."
@@ -2182,7 +2328,7 @@ private fun UsbDiagnosticsPage(activity: MainActivity, repository: VaultReposito
             }
         }
         devices.forEach { device ->
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF151A20))) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text(device.productName ?: device.manufacturerName ?: device.deviceName, fontWeight = FontWeight.SemiBold)
                     Text("VID:PID %04X:%04X · ${device.interfaceCount} interface(s)".format(device.vendorId, device.productId), style = MaterialTheme.typography.bodySmall)
@@ -2199,7 +2345,7 @@ private fun UsbDiagnosticsPage(activity: MainActivity, repository: VaultReposito
                 if (importing) CircularProgressIndicator(Modifier.size(17.dp)) else Text("Browse USB folder")
             }
         }
-        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF151A20))) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("What to do if nothing appears", fontWeight = FontWeight.SemiBold)
                 Text("1. Unplug the drive and adapter. Enable OTG in phone settings if that switch exists.\n2. Reconnect the adapter, then the flash drive.\n3. Tap Refresh detection.\n4. If still empty, open Android's Files app and check whether the USB drive appears there.\n5. Tell us whether Files sees it and whether the adapter/drive works on another phone or computer.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -2212,7 +2358,7 @@ private fun UsbDiagnosticsPage(activity: MainActivity, repository: VaultReposito
 @Composable private fun EmptyState(title: String, subtitle: String) {
     Box(Modifier.fillMaxWidth().padding(vertical = 34.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Default.Inventory2, null, tint = Color(0xFF718096), modifier = Modifier.size(38.dp))
+            Icon(Icons.Default.Inventory2, null, tint = VaultSemantic.colors.disabled, modifier = Modifier.size(38.dp))
             Text(title, fontWeight = FontWeight.SemiBold)
             Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
