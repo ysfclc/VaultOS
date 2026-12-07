@@ -1090,21 +1090,82 @@ private fun QuickTile(
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
+    Column(
+        Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(0.dp)
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 16.dp),
+            shape = MaterialTheme.shapes.extraLarge,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
         ) {
-            Text("Saved items", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+                    ) {
+                        Icon(
+                            Icons.Default.Bookmarks,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(10.dp).size(22.dp)
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        "${savedItems.size} SAVED",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+                Text(
+                    "A home for what matters.",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Text(
+                    "Keep files, links, notes and pieces of text together. Everything here was deliberately saved; device storage stays in Browse.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f)
+                )
+                FilledButton(
+                    onClick = onCapture,
+                    colors = ButtonDefaults.filledButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Save something")
+                }
+            }
+        }
+
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text(
-                "${savedItems.size} ${if (savedItems.size == 1) "item" else "items"} kept in your private library",
-                style = MaterialTheme.typography.bodyMedium,
+                "Your collection",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                "${visibleItems.size} ${if (visibleItems.size == 1) "ITEM" else "ITEMS"}",
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(bottom = 14.dp)
+            contentPadding = PaddingValues(bottom = 12.dp)
         ) {
             items(filters) { option ->
                 val selected = filter == option
@@ -1118,27 +1179,22 @@ private fun QuickTile(
                 )
             }
         }
+
         when {
             savedItems.isEmpty() -> {
                 EmptyState(
                     "Your library starts here",
-                    "Save a file, keep a link, capture text, or write a note. Device browsing never adds items here by itself."
+                    "Save a file, keep a link, capture text, or write a note. Browsing your device never adds items here by itself."
                 )
-                FilledTonalButton(
-                    onClick = onCapture,
-                    modifier = Modifier.align(Alignment.Start)
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Save your first item")
-                }
             }
             visibleItems.isEmpty() -> {
                 EmptyState(
                     "No ${filter.lowercase()} yet",
-                    "Choose another filter, or save something new to your library."
+                    "Nothing is lost. Choose another filter or save something new."
                 )
-                TextButton(onClick = { filter = "All" }) { Text("Show all saved items") }
+                TextButton(onClick = { filter = "All" }) {
+                    Text("Show all saved items")
+                }
             }
             else -> LazyColumn(
                 Modifier.weight(1f),
