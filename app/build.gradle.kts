@@ -21,6 +21,16 @@ android {
         versionName = "0.13.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    signingConfigs {
+        if (hasVaultosSigning) {
+            create("vaultosUpload") {
+                storeFile = file(vaultosKeystorePath!!)
+                storePassword = vaultosKeystorePassword
+                keyAlias = "vaultos-upload"
+                keyPassword = vaultosKeyPassword
+            }
+        }
+    }
     // Each preview identity is intentionally unique. The previous .preview APKs
     // were signed with ephemeral CI debug keys, so Android cannot update them.
     // A new package ID avoids both signature-update conflicts and data-destructive
@@ -34,16 +44,6 @@ android {
         getByName("release") {
             isMinifyEnabled = false
             if (hasVaultosSigning) signingConfig = signingConfigs.getByName("vaultosUpload")
-        }
-    }
-    signingConfigs {
-        if (hasVaultosSigning) {
-            create("vaultosUpload") {
-                storeFile = file(vaultosKeystorePath!!)
-                storePassword = vaultosKeystorePassword
-                keyAlias = "vaultos-upload"
-                keyPassword = vaultosKeyPassword
-            }
         }
     }
     buildFeatures { compose = true; buildConfig = true }
