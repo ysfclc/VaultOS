@@ -180,6 +180,15 @@ jobs:
           while [ "$attempt" -le 3 ]; do
             echo "Instrumentation attempt $attempt/3"
             if gradle --no-daemon connectedDebugAndroidTest >"$log_file" 2>&1; then
+              mkdir -p app/build/diagnostics
+              if adb -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk > app/build/diagnostics/ui-install.txt 2>&1; then
+                adb -s emulator-5554 shell am force-stop com.vaultos.app.preview2 >/dev/null 2>&1 || true
+                adb -s emulator-5554 shell monkey -p com.vaultos.app.preview2 1 > app/build/diagnostics/ui-launch.txt 2>&1 || true
+                sleep 5
+                adb -s emulator-5554 exec-out screencap -p > app/build/diagnostics/vaultos-library.png 2> app/build/diagnostics/ui-screenshot.txt || true
+                adb -s emulator-5554 shell uiautomator dump /sdcard/vaultos-window.xml >/dev/null 2>&1 || true
+                adb -s emulator-5554 pull /sdcard/vaultos-window.xml app/build/diagnostics/vaultos-window.xml >/dev/null 2>&1 || true
+              fi
               cat "$log_file"
               exit 0
             else
@@ -258,8 +267,6 @@ jobs:
 
       - name: Run Android-backed typing memory tests
         uses: reactivecircus/android-emulator-runner@v2
-        env:
-          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 34
           target: default
@@ -268,6 +275,7 @@ jobs:
           cores: 4
           ram-size: 4096M
           heap-size: 1024M
+          emulator-options: -no-window -no-snapshot -no-boot-anim -gpu swiftshader_indirect -noaudio
           emulator-boot-timeout: 900
           disable-animations: true
           script: bash "$RUNNER_TEMP/vaultos-instrumentation.sh"
