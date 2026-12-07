@@ -228,13 +228,24 @@ jobs:
         run: |
           set -euo pipefail
           apk="app/build/outputs/apk/debug/app-debug.apk"
-          apksigner verify --verbose --print-certs "$apk"
-          actual="$(apksigner verify --print-certs "$apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest/{print tolower($2)}' | tr -d ':')"
+          apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          "$apksigner" verify --verbose --print-certs "$apk"
+          actual="$( "$apksigner" verify --print-certs "$apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest/{print tolower($2)}' | tr -d ':')"
           expected="a8dd15892a1c2d11a67e44fa2dbbc14f405391ad82a37fe4f1dd1ae15515f3c2"
           if [[ "$actual" != "$expected" ]]; then
             echo "APK signer does not match the audited persistent VaultOS certificate." >&2
             exit 1
           fi
+          package_id="$( "$aapt" dump badging "$apk" | awk -F"'" '/^package:/{print $2; exit}')"
+          if [[ "$package_id" != "com.vaultos.app.preview2" ]]; then
+            echo "Unexpected VaultOS preview package ID: $package_id" >&2
+            exit 1
+          fi
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -v 4 "$apk"
+          echo "Verified package: $package_id" >> "$GITHUB_STEP_SUMMARY"
+          echo "Verified persistent signer SHA-256: $actual" >> "$GITHUB_STEP_SUMMARY"
+          echo "APK SHA-256: $(sha256sum "$apk" | awk '{print $1}')" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload installable VaultOS preview APK
         if: always()

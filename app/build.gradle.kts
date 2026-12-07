@@ -17,8 +17,8 @@ android {
         applicationId = "com.vaultos.app"
         minSdk = 33
         targetSdk = 35
-        versionCode = 20
-        versionName = "0.13.6"
+        versionCode = 21
+        versionName = "0.13.7"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
