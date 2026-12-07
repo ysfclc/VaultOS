@@ -5,6 +5,11 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+val vaultosKeystorePath = System.getenv("VAULTOS_KEYSTORE_PATH")
+val vaultosKeystorePassword = System.getenv("VAULTOS_KEYSTORE_PASSWORD")
+val vaultosKeyPassword = System.getenv("VAULTOS_KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: vaultosKeystorePassword
+val hasVaultosSigning = !vaultosKeystorePath.isNullOrBlank() && !vaultosKeystorePassword.isNullOrBlank()
+
 android {
     namespace = "com.vaultos.app"
     compileSdk = 35
@@ -24,9 +29,21 @@ android {
         getByName("debug") {
             applicationIdSuffix = ".preview2"
             versionNameSuffix = "-preview2"
+            if (hasVaultosSigning) signingConfig = signingConfigs.getByName("vaultosUpload")
         }
         getByName("release") {
             isMinifyEnabled = false
+            if (hasVaultosSigning) signingConfig = signingConfigs.getByName("vaultosUpload")
+        }
+    }
+    signingConfigs {
+        if (hasVaultosSigning) {
+            create("vaultosUpload") {
+                storeFile = file(vaultosKeystorePath!!)
+                storePassword = vaultosKeystorePassword
+                keyAlias = "vaultos-upload"
+                keyPassword = vaultosKeyPassword
+            }
         }
     }
     buildFeatures { compose = true; buildConfig = true }
