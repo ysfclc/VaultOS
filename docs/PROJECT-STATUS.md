@@ -1,5 +1,9 @@
 # VaultOS — project status
 
+## Current source identity (2026-12-12)
+
+The current main source is versionCode 22, versionName 0.13.8, with minSdk=33 and target/compile SDK 35. The debug build adds the .preview2 applicationId suffix; its package is therefore distinct from the production com.vaultos.app identity. This is source/build metadata only, not a distributed release or update-compatibility claim. Current main is c10beabce194ebe5bee2127a6767b5f85d0c883b. The latest Actions listing showed no completed Android validation for this exact reset head. Distribution remains paused pending verified replacement signing lineage and device/data-preservation acceptance.
+
 ## Current security and distribution status — 2026-11-25
 
 **Distribution is paused.** The 0.13.0 release metadata and historical APK evidence below describe prior artifacts only; they are not authorization to distribute or sign a new release.
