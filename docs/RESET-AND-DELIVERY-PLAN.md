@@ -1,6 +1,6 @@
 # VaultOS reset and delivery plan
 
-**Baseline:** `main` at `d3bcdf63b214cfce3aa9311fa613e94abb57ea6b` (2026-12-07).
+**Baseline:** `main` at `c10beabce194ebe5bee2127a6767b5f85d0c883b` (2026-12-07; verified current HEAD during the 2026-12-12 audit).
 **Working rule:** one branch (`main`); preserve existing capabilities and historical decisions; no release APK until update safety and device acceptance are proven.
 
 ## Product contract
