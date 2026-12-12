@@ -1,3 +1,14 @@
+## Session 20 — current-main reset and delivery checkpoint (2026-12-12)
+
+- Re-read the live GitHub main tree. Current HEAD is c10beabce194ebe5bee2127a6767b5f85d0c883b, following the December 7 reset/library-slice commit; the reset plan's former baseline SHA was stale and has been corrected.
+- Current source Gradle identity: namespace/applicationId com.vaultos.app, minSdk=33, target/compile SDK 35, versionCode 22, versionName 0.13.8. The debug variant adds applicationId suffix .preview2; this is not the historical production package identity or proof of update compatibility.
+- README, product north star, reset plan, task ledger, project status, architecture, release plan, keyboard V2 notes, Android build workflow and source resolver were inspected. Product order remains Capture → Preserve → Retrieve → Recover → Connect → Intelligence. The newly reset main contains the Library implementation slice and source-resolution/external-handoff foundation; no open PRs or issues were returned by GitHub at audit time.
+- Latest Actions listing contains only a skipped branch-cleanup run for the current HEAD; no current Android validation run is evidenced. Earlier Android test results belong to earlier commits and must not be attributed to this reset head.
+- No release APK was built or published. Distribution remains paused. Historical signing material is compromised; replacement-key lineage, in-place update continuity, backup/restore acceptance and Redmi Note 12 Pro 5G device acceptance remain release blockers.
+- No application source, package ID, Room schema, backup format, signing material or permissions changed in this audit. Next safe implementation slice should be selected only after the new Library/source-access baseline receives exact-head Android validation.
+
+---
+
 ## Session 19 — Android 13 signing boundary selected (2026-11-26)
 
 - Owner accepted the stronger security policy after the compatibility trade-off was explained: future releases require Android 13 / API 33 or newer. Existing Android 9–12L installations may keep running their current build but cannot install future VaultOS updates; export data before moving to Android 13+.
