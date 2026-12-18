@@ -2,7 +2,7 @@
 
 ## Current source identity (2026-12-12)
 
-The current main source is versionCode 22, versionName 0.13.8, with minSdk=33 and target/compile SDK 35. The debug build adds the .preview2 applicationId suffix; its package is therefore distinct from the production com.vaultos.app identity. This is source/build metadata only, not a distributed release or update-compatibility claim. Current main is c10beabce194ebe5bee2127a6767b5f85d0c883b. The latest Actions listing showed no completed Android validation for this exact reset head. Distribution remains paused pending verified replacement signing lineage and device/data-preservation acceptance.
+The current main source is versionCode 22, versionName 0.13.8, with minSdk=33 and target/compile SDK 35. The debug build adds the .preview2 applicationId suffix; its package is therefore distinct from the production com.vaultos.app identity. This is source/build metadata only, not a distributed release or update-compatibility claim. Current main is d25c1f80c217611dcabfd5b86cabd32d5c15344e (verified 2026-12-18). The latest Actions listing showed no completed Android validation for this exact reset head. Distribution remains paused pending verified replacement signing lineage and device/data-preservation acceptance.
 
 ## Current security and distribution status — 2026-11-25
 
