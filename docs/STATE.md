@@ -347,3 +347,15 @@ VaultOS is a local-first Android file manager and personal content library. The 
 - GitHub Actions push run #781 (`47857284794`) was observed in progress for JVM tests/lint and Android API 34 instrumentation. At this ledger update, neither job had completed; do not claim validation passed until the run is checked again.
 - No APK is being offered from this UX slice. No package ID, signing configuration, schema, archive, or user data was changed.
 - Next: verify CI result; then implement and test the Review queue / capture provenance as a complete workflow, followed by item viewers and recovery acceptance. Physical Redmi acceptance and update-lineage proof remain release blockers.
+
+
+## Session 21 — current-main verification and data-rescue gate review (2026-12-18)
+
+- Verified repository metadata: default branch is `main`; branch search returned only `main`. Current HEAD is `d25c1f80c217611dcabfd5b86cabd32d5c15344e` (the three December 12 documentation commits follow the December 7 reset baseline).
+- Re-read README, product north star, reset/delivery plan, TASKS, SPEC, release gate, device test plan, decisions and risks, plus the Android build workflow and current Gradle application identity.
+- Confirmed source metadata remains versionName `0.13.8`, versionCode `22`, production application ID `com.vaultos.app`, preview application ID `com.vaultos.app.preview2`, minSdk 33, compile/target SDK 35. These are source metadata, not a distributed release claim.
+- Confirmed the December 12 HEAD has only a skipped branch-cleanup workflow run (#21); no Android JVM/lint or instrumentation workflow has validated this exact HEAD. The workflow path filters exclude documentation-only pushes. No current open PRs or issues were returned by the repository-scoped GitHub searches.
+- Reconfirmed Phase 15 remains incomplete: fixture-based v1/v2 round trips, malformed-manifest/checksum rollback proof, and Room migration regression coverage are unchecked. The restore implementation stages created files and rolls them back on failure, but the end-to-end failure-atomicity gate is not yet demonstrated by the required fixture suite.
+- Release remains paused. The historical signing identity is compromised; replacement-key lineage, in-place update/data preservation, and Redmi Note 12 Pro 5G acceptance remain unverified. No signing material was accessed or changed.
+- No application code, schema, package ID, backup format, keyboard behavior or user data was changed in this audit. No tests/build were run because the only changes in this checkpoint are documentation and the Android workflow does not trigger on docs-only pushes.
+- Next engineering increment: implement fixture-based backup/restore round-trip and failure-rollback tests against the existing v1/v2 contract before changing backup behavior. Physical USB/SAF and Redmi checks remain user-device gates.
