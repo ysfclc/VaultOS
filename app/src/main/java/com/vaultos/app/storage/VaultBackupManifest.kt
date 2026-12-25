@@ -14,6 +14,7 @@ internal fun isSafeBackupRelativePath(path: String): Boolean {
     if (path.matches(Regex("^[A-Za-z]:.*"))) return false
     return true
 }
+
 internal fun validateBackupManifestRecords(records: org.json.JSONArray) {
     val ids = mutableSetOf<String>()
     for (i in 0 until records.length()) {
@@ -41,14 +42,15 @@ internal fun validateBackupManifestRecords(records: org.json.JSONArray) {
 
 /**
  * V2 organization data is consumed after payload files have been copied. Validate its
- * complete shape before restore starts so malformed rows cannot cause a late,
- * partially-applied restore.
+ * complete shape and relationships before restore starts so malformed rows cannot
+ * cause a late, partially-applied restore or silently lose organization links.
  */
 internal fun validateBackupManifestV2Sections(root: org.json.JSONObject) {
-    fun rows(section: String, requiredFields: List<String>, uniqueField: String? = null) {
+    fun rows(section: String, requiredFields: List<String>, uniqueField: String? = null): List<org.json.JSONObject> {
         val array = root.optJSONArray(section)
             ?: throw IllegalArgumentException("V2 backup manifest is missing $section")
         val seen = mutableSetOf<String>()
+        val result = mutableListOf<org.json.JSONObject>()
         for (index in 0 until array.length()) {
             val row = array.optJSONObject(index)
                 ?: throw IllegalArgumentException("V2 backup manifest contains an invalid $section record")
@@ -64,13 +66,47 @@ internal fun validateBackupManifestV2Sections(root: org.json.JSONObject) {
                     "V2 backup manifest contains duplicate $section $uniqueField values"
                 }
             }
+            result += row
+        }
+        return result
+    }
+
+    val records = root.optJSONArray("records")
+        ?: throw IllegalArgumentException("V2 backup manifest is missing records")
+    validateBackupManifestRecords(records)
+    val itemIds = (0 until records.length()).map { records.getJSONObject(it).getString("id") }.toSet()
+
+    val tags = rows("userTags", listOf("id", "name", "normalizedName"), "id")
+    val tagIds = tags.map { it.getString("id") }.toSet()
+    val itemTags = rows("itemTags", listOf("itemId", "tagId"))
+    val seenItemTags = mutableSetOf<Pair<String, String>>()
+    for (row in itemTags) {
+        val itemId = row.getString("itemId")
+        val tagId = row.getString("tagId")
+        require(itemId in itemIds) { "V2 backup manifest itemTags references an unknown itemId" }
+        require(tagId in tagIds) { "V2 backup manifest itemTags references an unknown tagId" }
+        require(seenItemTags.add(itemId to tagId)) { "V2 backup manifest contains duplicate itemTags relationships" }
+    }
+
+    val collections = rows("userCollections", listOf("id", "name", "normalizedName"), "id")
+    val collectionIds = collections.map { it.getString("id") }.toSet()
+    val collectionItems = rows("collectionItems", listOf("collectionId", "itemId"))
+    val seenCollectionItems = mutableSetOf<Pair<String, String>>()
+    for (row in collectionItems) {
+        val collectionId = row.getString("collectionId")
+        val itemId = row.getString("itemId")
+        require(collectionId in collectionIds) { "V2 backup manifest collectionItems references an unknown collectionId" }
+        require(itemId in itemIds) { "V2 backup manifest collectionItems references an unknown itemId" }
+        require(seenCollectionItems.add(collectionId to itemId)) {
+            "V2 backup manifest contains duplicate collectionItems relationships"
         }
     }
 
-    rows("userTags", listOf("id", "name", "normalizedName"), "id")
-    rows("itemTags", listOf("itemId", "tagId"))
-    rows("userCollections", listOf("id", "name", "normalizedName"), "id")
-    rows("collectionItems", listOf("collectionId", "itemId"))
     rows("savedSearches", listOf("id", "name", "normalizedName", "query"), "id")
-    rows("itemMetadata", listOf("itemId"), "itemId")
+    val metadata = rows("itemMetadata", listOf("itemId"), "itemId")
+    for (row in metadata) {
+        require(row.getString("itemId") in itemIds) {
+            "V2 backup manifest itemMetadata references an unknown itemId"
+        }
+    }
 }
